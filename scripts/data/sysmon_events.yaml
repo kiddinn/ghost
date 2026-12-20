@@ -1,0 +1,277 @@
+# Sysmon Event IDs (1-29+) with forensic summaries and
+# MITRE ATT&CK technique mappings.
+#
+# Source: Microsoft Sysinternals Sysmon documentation and
+# the Sigma project's event-to-technique mappings.
+
+events:
+  - event_id: 1
+    source: "Sysmon"
+    summary: "Process creation"
+    description: >-
+      Logs the creation of a new process including full
+      command line, parent process, user, hashes, and
+      current directory. Primary artefact for execution
+      tracking and suspicious process chains.
+    mitre_techniques: "T1059,T1059.001,T1059.003,T1204,T1053,T1569.002"
+
+  - event_id: 2
+    source: "Sysmon"
+    summary: "File creation time changed"
+    description: >-
+      Records modification of a file creation timestamp
+      (timestomping). Indicates an attempt to disguise
+      when a file was actually placed on disk.
+    mitre_techniques: "T1070.006"
+
+  - event_id: 3
+    source: "Sysmon"
+    summary: "Network connection detected"
+    description: >-
+      Logs TCP/UDP connections including source and
+      destination IP, port, and the owning process.
+      Critical for C2 beacon detection and data
+      exfiltration analysis.
+    mitre_techniques: "T1071,T1095,T1572,T1090"
+
+  - event_id: 4
+    source: "Sysmon"
+    summary: "Sysmon service state changed"
+    description: >-
+      Reports Sysmon service starts and stops. Unexpected
+      stops may indicate tampering or defense evasion.
+    mitre_techniques: "T1562.001"
+
+  - event_id: 5
+    source: "Sysmon"
+    summary: "Process terminated"
+    description: >-
+      Logs process termination. Useful for correlating
+      process lifetimes and identifying short-lived
+      malicious processes.
+    mitre_techniques: ""
+
+  - event_id: 6
+    source: "Sysmon"
+    summary: "Driver loaded"
+    description: >-
+      Records kernel driver loads with signature status
+      and hash. Detects rootkits, vulnerable drivers used
+      for privilege escalation (BYOVD), and unsigned
+      drivers.
+    mitre_techniques: "T1068,T1014,T1543.003"
+
+  - event_id: 7
+    source: "Sysmon"
+    summary: "Image loaded (DLL)"
+    description: >-
+      Logs DLL/image loads into a process including path,
+      hash, signature, and loaded image. Detects DLL
+      side-loading, injection, and hijacking.
+    mitre_techniques: "T1574.001,T1574.002,T1055"
+
+  - event_id: 8
+    source: "Sysmon"
+    summary: "CreateRemoteThread detected"
+    description: >-
+      Detects a process creating a thread in another
+      process. Strong indicator of process injection
+      techniques such as classic DLL injection.
+    mitre_techniques: "T1055,T1055.001,T1055.003"
+
+  - event_id: 9
+    source: "Sysmon"
+    summary: "RawAccessRead detected"
+    description: >-
+      Detects raw disk reads bypassing the file system.
+      Used by credential dumpers reading SAM/NTDS
+      directly or by disk wipers.
+    mitre_techniques: "T1006,T1003"
+
+  - event_id: 10
+    source: "Sysmon"
+    summary: "Process access"
+    description: >-
+      Logs when a process opens another process with
+      specific access rights. Key artefact for detecting
+      LSASS credential dumping (e.g. Mimikatz).
+    mitre_techniques: "T1003,T1003.001"
+
+  - event_id: 11
+    source: "Sysmon"
+    summary: "File created"
+    description: >-
+      Records new file creation events. Detects malware
+      drops, tool staging, and data collection to
+      staging directories.
+    mitre_techniques: "T1105,T1036"
+
+  - event_id: 12
+    source: "Sysmon"
+    summary: "Registry object added or deleted"
+    description: >-
+      Logs registry key and value creation or deletion.
+      Covers persistence via Run keys, services, COM
+      objects, and defense evasion via key deletion.
+    mitre_techniques: "T1547.001,T1543.003,T1112"
+
+  - event_id: 13
+    source: "Sysmon"
+    summary: "Registry value set"
+    description: >-
+      Logs registry value modifications. Detects
+      persistence and configuration changes including
+      Run keys, image file execution options, and
+      security policy weakening.
+    mitre_techniques: "T1547.001,T1546.012,T1112"
+
+  - event_id: 14
+    source: "Sysmon"
+    summary: "Registry object renamed"
+    description: >-
+      Logs registry key or value renames. May indicate
+      defense evasion through registry manipulation.
+    mitre_techniques: "T1112"
+
+  - event_id: 15
+    source: "Sysmon"
+    summary: "FileCreateStreamHash"
+    description: >-
+      Logs creation of named alternate data streams
+      (ADS) and their hashes. ADS can hide malicious
+      payloads and data.
+    mitre_techniques: "T1564.004"
+
+  - event_id: 16
+    source: "Sysmon"
+    summary: "Sysmon config state changed"
+    description: >-
+      Reports when the Sysmon configuration is modified.
+      Unexpected changes may indicate an attacker
+      weakening monitoring.
+    mitre_techniques: "T1562.001"
+
+  - event_id: 17
+    source: "Sysmon"
+    summary: "Named pipe created"
+    description: >-
+      Logs creation of named pipes. Many C2 frameworks
+      (Cobalt Strike, PsExec) use named pipes for
+      inter-process communication and lateral movement.
+    mitre_techniques: "T1570,T1021.002"
+
+  - event_id: 18
+    source: "Sysmon"
+    summary: "Named pipe connected"
+    description: >-
+      Logs connections to existing named pipes. Detects
+      lateral movement tools and C2 pipe-based
+      communication.
+    mitre_techniques: "T1570,T1021.002"
+
+  - event_id: 19
+    source: "Sysmon"
+    summary: "WMI EventFilter activity detected"
+    description: >-
+      Records WMI event filter creation, a persistence
+      mechanism. Attackers register permanent WMI event
+      subscriptions to survive reboots.
+    mitre_techniques: "T1546.003"
+
+  - event_id: 20
+    source: "Sysmon"
+    summary: "WMI EventConsumer activity detected"
+    description: >-
+      Records WMI event consumer registration
+      (CommandLineEventConsumer,
+      ActiveScriptEventConsumer). Part of the WMI
+      persistence triad.
+    mitre_techniques: "T1546.003"
+
+  - event_id: 21
+    source: "Sysmon"
+    summary: "WMI EventConsumerToFilter activity detected"
+    description: >-
+      Records binding of a WMI consumer to a filter,
+      completing the persistence subscription. All three
+      (19/20/21) together confirm WMI persistence.
+    mitre_techniques: "T1546.003"
+
+  - event_id: 22
+    source: "Sysmon"
+    summary: "DNS query"
+    description: >-
+      Logs DNS resolution requests with the queried
+      hostname and result. Detects C2 domain lookups,
+      DNS tunnelling, and DGA activity.
+    mitre_techniques: "T1071.004,T1568,T1048"
+
+  - event_id: 23
+    source: "Sysmon"
+    summary: "File delete archived"
+    description: >-
+      Archives deleted files before removal, preserving
+      the content for forensic analysis. Captures tool
+      cleanup and anti-forensic file deletion.
+    mitre_techniques: "T1070.004"
+
+  - event_id: 24
+    source: "Sysmon"
+    summary: "Clipboard change"
+    description: >-
+      Logs clipboard content changes. Detects clipboard
+      data theft and credential harvesting via clipboard
+      monitoring.
+    mitre_techniques: "T1115"
+
+  - event_id: 25
+    source: "Sysmon"
+    summary: "Process tampering"
+    description: >-
+      Detects process hollowing and herpaderping where
+      the image backing a process is modified after
+      creation to evade detection.
+    mitre_techniques: "T1055.012"
+
+  - event_id: 26
+    source: "Sysmon"
+    summary: "File delete logged"
+    description: >-
+      Logs file deletion events without archiving
+      content (lighter weight than Event 23). Detects
+      anti-forensic cleanup and indicator removal.
+    mitre_techniques: "T1070.004"
+
+  - event_id: 27
+    source: "Sysmon"
+    summary: "File block executable"
+    description: >-
+      Blocks and logs attempts to create executable
+      files in monitored directories. Prevents and
+      detects malware staging.
+    mitre_techniques: "T1105"
+
+  - event_id: 28
+    source: "Sysmon"
+    summary: "File block shredding"
+    description: >-
+      Blocks and logs attempts to overwrite or shred
+      files to prevent forensic recovery.
+    mitre_techniques: "T1070.004,T1485"
+
+  - event_id: 29
+    source: "Sysmon"
+    summary: "File executable detected"
+    description: >-
+      Logs when an executable file is detected being
+      written. Detects payload drops and tool staging.
+    mitre_techniques: "T1105"
+
+  - event_id: 255
+    source: "Sysmon"
+    summary: "Sysmon error"
+    description: >-
+      Internal Sysmon error report. May indicate
+      resource exhaustion or driver conflicts that
+      create monitoring blind spots.
+    mitre_techniques: ""

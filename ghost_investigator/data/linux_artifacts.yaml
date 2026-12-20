@@ -1,0 +1,549 @@
+# Linux forensic artefact reference database.
+#
+# Each entry maps an artefact name to its plaso data_type,
+# file system path, forensic description, and MITRE ATT&CK
+# technique tags.
+
+artifacts:
+  # ── Authentication ───────────────────────────────
+  - name: "auth.log"
+    data_type: "syslog:line"
+    path: "/var/log/auth.log"
+    description: >-
+      PAM authentication events including SSH logins,
+      sudo invocations, su, and login failures. Primary
+      authentication artefact on Debian/Ubuntu.
+    category: "authentication"
+    mitre_techniques: "T1078,T1110"
+
+  - name: "secure log"
+    data_type: "syslog:line"
+    path: "/var/log/secure"
+    description: >-
+      RHEL/CentOS equivalent of auth.log. Contains PAM
+      authentication, SSH, and privilege escalation events.
+    category: "authentication"
+    mitre_techniques: "T1078,T1110"
+
+  - name: "utmp/wtmp"
+    data_type: "linux:utmp:event"
+    path: "/var/log/wtmp"
+    description: >-
+      Binary login records. wtmp tracks successful logins
+      and logouts with terminal, IP, and timestamps.
+      Read with 'last' command.
+    category: "authentication"
+    mitre_techniques: "T1078"
+
+  - name: "btmp"
+    data_type: "linux:utmp:event"
+    path: "/var/log/btmp"
+    description: >-
+      Failed login attempts in binary format. Read with
+      'lastb'. Key artefact for brute force detection.
+    category: "authentication"
+    mitre_techniques: "T1110"
+
+  - name: "lastlog"
+    data_type: "linux:utmp:event"
+    path: "/var/log/lastlog"
+    description: >-
+      Last login time per user. Sparse file indexed by
+      UID. Read with 'lastlog' command.
+    category: "authentication"
+    mitre_techniques: ""
+
+  - name: "SSH authorized_keys"
+    data_type: ""
+    path: "~/.ssh/authorized_keys"
+    description: >-
+      Public keys authorized for SSH login. Attackers
+      add keys for persistent backdoor access.
+    category: "authentication"
+    mitre_techniques: "T1098.004"
+
+  - name: "SSH known_hosts"
+    data_type: ""
+    path: "~/.ssh/known_hosts"
+    description: >-
+      Known SSH host fingerprints. Reveals which hosts
+      the user has connected to via SSH.
+    category: "authentication"
+    mitre_techniques: ""
+
+  # ── Execution ────────────────────────────────────
+  - name: "auditd logs"
+    data_type: "linux:audit"
+    path: "/var/log/audit/audit.log"
+    description: >-
+      Linux Audit Framework logs. SYSCALL, EXECVE,
+      USER_AUTH, USER_CMD, and other record types.
+      Configurable via audit rules. Most granular
+      execution and access tracking on Linux.
+    category: "execution"
+    mitre_techniques: "T1059"
+
+  - name: "systemd journal"
+    data_type: "linux:journal"
+    path: "/var/log/journal/"
+    description: >-
+      Binary systemd journal logs. Structured logs from
+      all systemd units and kernel. Read with journalctl.
+    category: "execution"
+    mitre_techniques: ""
+
+  - name: "syslog"
+    data_type: "syslog:line"
+    path: "/var/log/syslog"
+    description: >-
+      Traditional system log. Aggregates messages from
+      kernel, daemons, and applications via rsyslog or
+      syslog-ng.
+    category: "execution"
+    mitre_techniques: ""
+
+  - name: "kern.log"
+    data_type: "syslog:line"
+    path: "/var/log/kern.log"
+    description: >-
+      Kernel messages including module loads, device
+      events, and OOM kills. Detects rootkit module
+      loading.
+    category: "execution"
+    mitre_techniques: "T1547.006"
+
+  - name: "Bash history"
+    data_type: "bash:history:command"
+    path: "~/.bash_history"
+    description: >-
+      Bash shell command history. Records interactive
+      commands. Attackers may clear or truncate.
+    category: "execution"
+    mitre_techniques: "T1059.004"
+
+  - name: "Zsh history"
+    data_type: "bash:history:command"
+    path: "~/.zsh_history"
+    description: >-
+      Zsh shell history with optional timestamps.
+    category: "execution"
+    mitre_techniques: "T1059.004"
+
+  # ── Persistence ──────────────────────────────────
+  - name: "Crontab (user)"
+    data_type: "syslog:cron:task_run"
+    path: "/var/spool/cron/crontabs/*"
+    description: >-
+      Per-user crontab files. Scheduled commands that
+      run with user privileges. Key persistence vector.
+    category: "persistence"
+    mitre_techniques: "T1053.003"
+
+  - name: "Crontab (system)"
+    data_type: "syslog:cron:task_run"
+    path: "/etc/crontab"
+    description: >-
+      System-wide crontab. Additional drop-in dirs at
+      /etc/cron.d/, /etc/cron.daily/, etc.
+    category: "persistence"
+    mitre_techniques: "T1053.003"
+
+  - name: "Systemd services"
+    data_type: ""
+    path: "/etc/systemd/system/*.service"
+    description: >-
+      Systemd unit files. Attacker-created services
+      persist across reboots. Check for unusual
+      ExecStart paths and After/WantedBy targets.
+    category: "persistence"
+    mitre_techniques: "T1543.002"
+
+  - name: "Systemd timers"
+    data_type: ""
+    path: "/etc/systemd/system/*.timer"
+    description: >-
+      Systemd timer units. Modern replacement for cron.
+      Can trigger arbitrary services on schedule.
+    category: "persistence"
+    mitre_techniques: "T1053.006"
+
+  - name: "Init.d scripts"
+    data_type: ""
+    path: "/etc/init.d/*"
+    description: >-
+      SysV init scripts. Legacy but still functional on
+      many distributions. Run at boot by default.
+    category: "persistence"
+    mitre_techniques: "T1037.004"
+
+  - name: "rc.local"
+    data_type: ""
+    path: "/etc/rc.local"
+    description: >-
+      Script executed at the end of boot. Simple
+      persistence that predates systemd.
+    category: "persistence"
+    mitre_techniques: "T1037.004"
+
+  - name: "Bash profile/rc"
+    data_type: ""
+    path: "~/.bashrc"
+    description: >-
+      Shell initialization files (.bashrc, .bash_profile,
+      .profile, /etc/profile). Commands here execute on
+      every login or shell start.
+    category: "persistence"
+    mitre_techniques: "T1546.004"
+
+  - name: "LD_PRELOAD"
+    data_type: ""
+    path: "/etc/ld.so.preload"
+    description: >-
+      Shared library preload configuration. Libraries
+      listed here are loaded into every process. Used
+      for userland rootkits.
+    category: "persistence"
+    mitre_techniques: "T1574.006"
+
+  # ── Privilege Escalation ─────────────────────────
+  - name: "sudoers"
+    data_type: ""
+    path: "/etc/sudoers"
+    description: >-
+      Sudo configuration. Grants privilege escalation
+      rights. Check /etc/sudoers.d/ for drop-in files.
+    category: "privilege_escalation"
+    mitre_techniques: "T1548.003"
+
+  - name: "SUID binaries"
+    data_type: ""
+    path: ""
+    description: >-
+      Executables with the SUID bit set run with owner
+      (often root) privileges. Attackers install custom
+      SUID binaries or exploit legitimate ones.
+    category: "privilege_escalation"
+    mitre_techniques: "T1548.001"
+
+  # ── Defense Evasion ──────────────────────────────
+  - name: "SELinux log"
+    data_type: "linux:selinux"
+    path: "/var/log/audit/audit.log"
+    description: >-
+      SELinux policy denial and enforcement records.
+      AVC denials may indicate attacker actions blocked
+      by mandatory access controls.
+    category: "defense_evasion"
+    mitre_techniques: "T1562.001"
+
+  - name: "Timestomped files"
+    data_type: "fs:stat"
+    path: ""
+    description: >-
+      Files with modified timestamps (touch -t). Compare
+      mtime/atime/ctime for inconsistencies. ctime cannot
+      be user-modified without raw disk access.
+    category: "defense_evasion"
+    mitre_techniques: "T1070.006"
+
+  # ── Credential Access ────────────────────────────
+  - name: "shadow file"
+    data_type: ""
+    path: "/etc/shadow"
+    description: >-
+      Hashed user passwords. Access to this file
+      indicates credential theft for offline cracking.
+    category: "credential_access"
+    mitre_techniques: "T1003.008"
+
+  - name: "SSH private keys"
+    data_type: ""
+    path: "~/.ssh/id_*"
+    description: >-
+      SSH private keys. Stolen keys enable lateral
+      movement to any host that trusts the public key.
+    category: "credential_access"
+    mitre_techniques: "T1552.004"
+
+  # ── Lateral Movement ─────────────────────────────
+  - name: "SSH daemon log"
+    data_type: "syslog:ssh:login"
+    path: "/var/log/auth.log"
+    description: >-
+      Successful SSH logins: data_type syslog:ssh:login,
+      fields username, address, authentication_method; no
+      "Accepted" text. Failed passwords: syslog:line,
+      body "Failed password for <user> from <ip>"; no
+      address field, so match the IP in body.
+    category: "lateral_movement"
+    mitre_techniques: "T1021.004"
+
+  # ── Network ──────────────────────────────────────
+  - name: "iptables log"
+    data_type: "syslog:line"
+    path: "/var/log/kern.log"
+    description: >-
+      iptables/nftables firewall log entries. Logged to
+      kern.log or syslog via LOG target. Shows blocked
+      and allowed traffic.
+    category: "network"
+    mitre_techniques: ""
+
+  - name: "hosts file"
+    data_type: ""
+    path: "/etc/hosts"
+    description: >-
+      Static hostname-to-IP mappings. Attackers modify
+      to redirect traffic or block security updates.
+    category: "network"
+    mitre_techniques: "T1565.001"
+
+  - name: "resolv.conf"
+    data_type: ""
+    path: "/etc/resolv.conf"
+    description: >-
+      DNS resolver configuration. Modified nameservers
+      may indicate DNS hijacking.
+    category: "network"
+    mitre_techniques: ""
+
+  # ── File System ──────────────────────────────────
+  - name: "File system timestamps"
+    data_type: "fs:stat"
+    path: ""
+    description: >-
+      Inode metadata: mtime, atime, ctime, crtime.
+      Timeline reconstruction via body files.
+    category: "file_system"
+    mitre_techniques: ""
+
+  - name: "/tmp and /dev/shm"
+    data_type: ""
+    path: "/tmp/"
+    description: >-
+      World-writable temp directories. Common staging
+      location for malware, exploit payloads, and
+      exfiltration archives.
+    category: "file_system"
+    mitre_techniques: ""
+
+  # ── Package Management ───────────────────────────
+  - name: "dpkg log"
+    data_type: "linux:dpkg"
+    path: "/var/log/dpkg.log"
+    description: >-
+      Debian/Ubuntu package install, upgrade, and
+      removal log. Timestamps all package operations.
+    category: "persistence"
+    mitre_techniques: "T1546.016"
+
+  - name: "yum log"
+    data_type: "linux:yum"
+    path: "/var/log/yum.log"
+    description: >-
+      RHEL/CentOS/Fedora package manager log. Records
+      installed and updated packages.
+    category: "persistence"
+    mitre_techniques: "T1546.016"
+
+  - name: "apt history"
+    data_type: ""
+    path: "/var/log/apt/history.log"
+    description: >-
+      APT package manager history. Records install,
+      upgrade, and remove operations with timestamps.
+    category: "persistence"
+    mitre_techniques: "T1546.016"
+
+  # ── Web Servers ──────────────────────────────────
+  - name: "Apache access log"
+    data_type: "apache:access"
+    path: "/var/log/apache2/access.log"
+    description: >-
+      Apache HTTP access log. Combined log format
+      includes source IP, request, status, user-agent.
+    category: "web"
+    mitre_techniques: ""
+
+  - name: "Nginx access log"
+    data_type: "nginx:access"
+    path: "/var/log/nginx/access.log"
+    description: >-
+      Nginx HTTP access log. Same forensic value as
+      Apache access log.
+    category: "web"
+    mitre_techniques: ""
+
+  # ── Docker / Containers ──────────────────────────
+  - name: "Docker daemon log"
+    data_type: "docker:json"
+    path: "/var/lib/docker/containers/*/*.log"
+    description: >-
+      Docker container stdout/stderr logs in JSON format.
+      Records container application output.
+    category: "execution"
+    mitre_techniques: "T1610"
+
+  - name: "Docker config"
+    data_type: ""
+    path: "/etc/docker/daemon.json"
+    description: >-
+      Docker daemon configuration. Insecure settings
+      (e.g. exposed TCP socket) enable container escape.
+    category: "privilege_escalation"
+    mitre_techniques: "T1611"
+
+  # ── Persistence: systemd timers ────────────────────
+  - name: "systemd user timers"
+    data_type: ""
+    path: "~/.config/systemd/user/*.timer"
+    description: >-
+      Per-user systemd timer units. Provide cron-like
+      persistence without root. Check corresponding
+      .service files for the executed command.
+    category: "persistence"
+    mitre_techniques: "T1053.006"
+
+  - name: "systemd system timers"
+    data_type: ""
+    path: "/etc/systemd/system/*.timer"
+    description: >-
+      System-wide systemd timer units. Root-level
+      persistence via scheduled execution.
+    category: "persistence"
+    mitre_techniques: "T1053.006"
+
+  # ── Persistence: LD_PRELOAD hijacking ──────────────
+  - name: "ld.so.preload"
+    data_type: ""
+    path: "/etc/ld.so.preload"
+    description: >-
+      Global shared library preload file. Entries here
+      inject code into every dynamically-linked process.
+      Primary Linux library hijacking artefact.
+    category: "persistence"
+    mitre_techniques: "T1574.006"
+
+  - name: "LD_PRELOAD in profile"
+    data_type: "syslog:line"
+    path: "/etc/profile.d/*.sh"
+    description: >-
+      LD_PRELOAD set in shell profile scripts loads a
+      malicious library into every login shell session.
+    category: "persistence"
+    mitre_techniques: "T1574.006"
+
+  # ── Persistence: PAM backdoors ─────────────────────
+  - name: "PAM configuration"
+    data_type: ""
+    path: "/etc/pam.d/*"
+    description: >-
+      PAM module configuration files. Backdoor PAM
+      modules (pam_exec.so, custom .so) grant
+      persistent access bypassing normal auth.
+    category: "persistence"
+    mitre_techniques: "T1556.003"
+
+  - name: "PAM shared libraries"
+    data_type: ""
+    path: "/lib/*/security/pam_*.so"
+    description: >-
+      PAM shared library directory. Unexpected or
+      recently modified .so files may indicate a
+      PAM backdoor module.
+    category: "persistence"
+    mitre_techniques: "T1556.003"
+
+  # ── Persistence: kernel modules ────────────────────
+  - name: "Kernel module load log"
+    data_type: "linux:audit"
+    path: ""
+    description: >-
+      Auditd SYSCALL records for init_module and
+      finit_module. Loading unsigned kernel modules
+      is a rootkit deployment technique.
+    category: "persistence"
+    mitre_techniques: "T1547.006"
+
+  - name: "modules.dep"
+    data_type: ""
+    path: "/lib/modules/*/modules.dep"
+    description: >-
+      Kernel module dependency file rebuilt by
+      depmod. Compare against known-good baseline to
+      detect added rootkit modules.
+    category: "persistence"
+    mitre_techniques: "T1547.006"
+
+  # ── Container escape indicators ────────────────────
+  - name: "Container breakout syscalls"
+    data_type: "linux:audit"
+    path: ""
+    description: >-
+      Auditd records for mount, pivot_root, or
+      nsenter syscalls from container namespaces.
+      Indicates attempted container escape.
+    category: "privilege_escalation"
+    mitre_techniques: "T1611"
+
+  - name: "Container mount namespace"
+    data_type: "linux:audit"
+    path: ""
+    description: >-
+      Auditd records for setns and unshare syscalls
+      manipulating Linux namespaces from within a
+      container context.
+    category: "privilege_escalation"
+    mitre_techniques: "T1611"
+
+  - name: "Docker socket access"
+    data_type: "linux:audit"
+    path: "/var/run/docker.sock"
+    description: >-
+      Access to the Docker socket from inside a
+      container enables full host compromise.
+      Audit connect() calls to this path.
+    category: "privilege_escalation"
+    mitre_techniques: "T1611"
+
+  # ── Credential access ──────────────────────────────
+  - name: "shadow file access"
+    data_type: "linux:audit"
+    path: "/etc/shadow"
+    description: >-
+      Auditd file access records for /etc/shadow.
+      Non-root reads indicate credential harvesting
+      attempt for offline cracking.
+    category: "credential_access"
+    mitre_techniques: "T1003.008"
+
+  - name: "SSH key theft"
+    data_type: "linux:audit"
+    path: "~/.ssh/"
+    description: >-
+      Access to SSH private keys (id_rsa, id_ed25519).
+      Attackers steal keys for lateral movement to
+      other hosts trusting the compromised key.
+    category: "credential_access"
+    mitre_techniques: "T1552.004"
+
+  # ── Network ────────────────────────────────────────
+  - name: "iptables rules"
+    data_type: ""
+    path: "/etc/iptables/rules.v4"
+    description: >-
+      Persistent iptables rules. Attackers may add
+      ACCEPT rules for C2 ports or REDIRECT rules
+      to intercept traffic.
+    category: "defense_evasion"
+    mitre_techniques: "T1562.004"
+
+  - name: "nftables rules"
+    data_type: ""
+    path: "/etc/nftables.conf"
+    description: >-
+      nftables firewall configuration. Modern
+      replacement for iptables with same forensic
+      significance.
+    category: "defense_evasion"
+    mitre_techniques: "T1562.004"

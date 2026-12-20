@@ -1,0 +1,424 @@
+# macOS forensic artefact reference database.
+#
+# Each entry maps an artefact name to its plaso data_type,
+# file system path (where applicable), forensic description,
+# and MITRE ATT&CK technique tags.
+
+artifacts:
+  # ── Persistence ──────────────────────────────────
+  - name: "LaunchAgents (user)"
+    data_type: "macos:plist"
+    path: "~/Library/LaunchAgents/*.plist"
+    description: >-
+      Per-user LaunchAgent plists that run programs at user
+      login. Common persistence mechanism for malware.
+    category: "persistence"
+    mitre_techniques: "T1543.001,T1547.011"
+
+  - name: "LaunchAgents (system)"
+    data_type: "macos:plist"
+    path: "/Library/LaunchAgents/*.plist"
+    description: >-
+      System-wide LaunchAgent plists that run at any user
+      login. Requires admin to install.
+    category: "persistence"
+    mitre_techniques: "T1543.001,T1547.011"
+
+  - name: "LaunchDaemons"
+    data_type: "macos:plist"
+    path: "/Library/LaunchDaemons/*.plist"
+    description: >-
+      System LaunchDaemon plists that run as root at boot.
+      High-privilege persistence mechanism.
+    category: "persistence"
+    mitre_techniques: "T1543.001,T1547.011"
+
+  - name: "Login Items"
+    data_type: "macos:plist"
+    path: "~/Library/Preferences/com.apple.loginitems.plist"
+    description: >-
+      User login items launched at session start. Visible
+      in System Preferences > Users & Groups.
+    category: "persistence"
+    mitre_techniques: "T1547.015"
+
+  - name: "Cron jobs"
+    data_type: "macos:plist"
+    path: "/var/at/tabs/*"
+    description: >-
+      User crontab entries. Less common on modern macOS
+      but still functional for persistence.
+    category: "persistence"
+    mitre_techniques: "T1053.003"
+
+  - name: "Periodic scripts"
+    data_type: ""
+    path: "/etc/periodic/{daily,weekly,monthly}/*"
+    description: >-
+      Periodic maintenance scripts. Attacker-added scripts
+      run with root privileges on schedule.
+    category: "persistence"
+    mitre_techniques: "T1053.003"
+
+  - name: "Authorization plugins"
+    data_type: ""
+    path: "/Library/Security/SecurityAgentPlugins/"
+    description: >-
+      Authorization plugins loaded during login. Rare but
+      high-impact persistence and credential access vector.
+    category: "persistence"
+    mitre_techniques: "T1547.002"
+
+  # ── Execution ────────────────────────────────────
+  - name: "Unified Logs"
+    data_type: "macos:unified_logging"
+    path: "/var/db/diagnostics/Persist/"
+    description: >-
+      macOS Unified Logging System. High-volume structured
+      logs covering process execution, network, auth, and
+      system events. Filterable by subsystem and category.
+    category: "execution"
+    mitre_techniques: ""
+
+  - name: "Apple System Log (ASL)"
+    data_type: "macos:asl"
+    path: "/var/log/asl/*.asl"
+    description: >-
+      Legacy Apple System Log entries. Present on older
+      macOS versions; partially replaced by Unified Logs.
+    category: "execution"
+    mitre_techniques: ""
+
+  - name: "Bash history"
+    data_type: "bash:history"
+    path: "~/.bash_history"
+    description: >-
+      Bash shell command history. Records interactive
+      commands typed by the user.
+    category: "execution"
+    mitre_techniques: "T1059.004"
+
+  - name: "Zsh history"
+    data_type: "bash:history"
+    path: "~/.zsh_history"
+    description: >-
+      Zsh shell command history. Default shell on macOS
+      Catalina and later.
+    category: "execution"
+    mitre_techniques: "T1059.004"
+
+  - name: "Install.log"
+    data_type: "syslog"
+    path: "/var/log/install.log"
+    description: >-
+      Package installer log. Records pkg installs
+      including attacker-deployed packages.
+    category: "execution"
+    mitre_techniques: "T1059"
+
+  # ── Initial Access / Downloads ───────────────────
+  - name: "Quarantine events"
+    data_type: "macos:quarantine"
+    path: "~/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
+    description: >-
+      Quarantine database tracking downloaded files with
+      source URL, timestamp, and referring application.
+      Key artefact for initial access analysis.
+    category: "initial_access"
+    mitre_techniques: "T1566,T1204.002"
+
+  - name: "Safari downloads"
+    data_type: "safari:history"
+    path: "~/Library/Safari/Downloads.plist"
+    description: >-
+      Safari download records with URL, file path, and
+      timestamp.
+    category: "initial_access"
+    mitre_techniques: "T1204.002"
+
+  # ── Credential Access ────────────────────────────
+  - name: "Keychain"
+    data_type: "macos:keychain"
+    path: "~/Library/Keychains/"
+    description: >-
+      macOS Keychain stores passwords, certificates, and
+      encryption keys. Dumping requires user password or
+      security framework exploitation.
+    category: "credential_access"
+    mitre_techniques: "T1555.001"
+
+  - name: "Sudo log"
+    data_type: "syslog"
+    path: "/var/log/system.log"
+    description: >-
+      Sudo invocations logged to system.log. Shows
+      privilege escalation attempts and admin commands.
+    category: "credential_access"
+    mitre_techniques: "T1548.003"
+
+  # ── Privilege Escalation / Defense Evasion ───────
+  - name: "TCC database"
+    data_type: "macos:tcc"
+    path: "~/Library/Application Support/com.apple.TCC/TCC.db"
+    description: >-
+      Transparency, Consent, and Control database tracking
+      which apps have been granted access to camera,
+      microphone, full disk, accessibility, etc.
+    category: "privilege_escalation"
+    mitre_techniques: "T1548"
+
+  - name: "XProtect"
+    data_type: "macos:xprotect"
+    path: "/Library/Apple/System/Library/CoreServices/XProtect.bundle"
+    description: >-
+      Built-in malware signature checks. XProtect
+      detection events indicate known-bad files were
+      blocked or detected.
+    category: "detection"
+    mitre_techniques: ""
+
+  - name: "Gatekeeper"
+    data_type: ""
+    path: "/var/db/SystemPolicy"
+    description: >-
+      Gatekeeper policy database. Tracks code-signing
+      verification of applications. Bypass indicates
+      defense evasion.
+    category: "defense_evasion"
+    mitre_techniques: "T1553.001"
+
+  # ── File System ──────────────────────────────────
+  - name: "FSEvents"
+    data_type: "macos:fsevent"
+    path: "/.fseventsd/"
+    description: >-
+      File system event journal tracking file creation,
+      modification, deletion, and rename. High-volume
+      artefact useful for timeline reconstruction.
+    category: "file_system"
+    mitre_techniques: ""
+
+  - name: "Spotlight metadata"
+    data_type: "macos:spotlight"
+    path: "/.Spotlight-V100/"
+    description: >-
+      Spotlight index stores metadata for indexed files
+      including content type, creation date, and last
+      opened. Persists after file deletion.
+    category: "file_system"
+    mitre_techniques: ""
+
+  - name: "Recent items"
+    data_type: "macos:plist"
+    path: "~/Library/Application Support/com.apple.sharedfilelist/"
+    description: >-
+      Recently accessed files, servers, and applications
+      via shared file list plists.
+    category: "file_system"
+    mitre_techniques: ""
+
+  - name: "Trash"
+    data_type: ""
+    path: "~/.Trash/"
+    description: >-
+      User Trash folder. Deleted files may still be
+      recoverable with metadata preserved.
+    category: "file_system"
+    mitre_techniques: ""
+
+  # ── Network ──────────────────────────────────────
+  - name: "WiFi log"
+    data_type: "syslog"
+    path: "/var/log/wifi.log"
+    description: >-
+      WiFi connection history including SSID, BSSID,
+      and connection timestamps. Network location
+      evidence.
+    category: "network"
+    mitre_techniques: ""
+
+  - name: "DNS cache"
+    data_type: ""
+    path: ""
+    description: >-
+      macOS DNS resolver cache. Can reveal recently
+      resolved domains. Captured via mDNSResponder
+      logging in Unified Logs.
+    category: "network"
+    mitre_techniques: ""
+
+  - name: "Application Firewall log"
+    data_type: "syslog"
+    path: "/var/log/appfirewall.log"
+    description: >-
+      macOS Application Firewall log recording allowed
+      and blocked connections by application.
+    category: "network"
+    mitre_techniques: ""
+
+  # ── Web ──────────────────────────────────────────
+  - name: "Safari history"
+    data_type: "safari:history"
+    path: "~/Library/Safari/History.db"
+    description: >-
+      Safari browsing history database with URLs, titles,
+      visit counts, and timestamps.
+    category: "web"
+    mitre_techniques: ""
+
+  - name: "Chrome history (macOS)"
+    data_type: "chrome:history"
+    path: "~/Library/Application Support/Google/Chrome/Default/History"
+    description: >-
+      Chrome browser history on macOS. Same SQLite
+      format as other platforms.
+    category: "web"
+    mitre_techniques: ""
+
+  # ── Authentication ───────────────────────────────
+  - name: "OpenDirectory auth log"
+    data_type: "macos:unified_logging"
+    path: ""
+    description: >-
+      OpenDirectory authentication events in Unified Logs
+      (subsystem com.apple.opendirectoryd). Login success
+      and failure records.
+    category: "authentication"
+    mitre_techniques: "T1078"
+
+  - name: "Screensharing / VNC"
+    data_type: "macos:unified_logging"
+    path: ""
+    description: >-
+      Screen sharing and VNC connection events logged via
+      Unified Logs. Remote access evidence.
+    category: "authentication"
+    mitre_techniques: "T1021.005"
+
+  # ── Privacy / Security bypass ──────────────────────
+  - name: "TCC database (user)"
+    data_type: "macos:sqlite"
+    path: "~/Library/Application Support/com.apple.TCC/TCC.db"
+    description: >-
+      Transparency, Consent, and Control database
+      tracking per-app permissions (camera, microphone,
+      disk access, accessibility). Unexpected entries
+      indicate TCC bypass or user consent abuse.
+    category: "defense_evasion"
+    mitre_techniques: "T1548"
+
+  - name: "TCC database (system)"
+    data_type: "macos:sqlite"
+    path: "/Library/Application Support/com.apple.TCC/TCC.db"
+    description: >-
+      System-wide TCC database. Root-level permission
+      grants. MDM or admin-deployed malware may modify
+      this for Full Disk Access.
+    category: "defense_evasion"
+    mitre_techniques: "T1548"
+
+  - name: "Gatekeeper assessment"
+    data_type: "macos:unified_logging"
+    path: ""
+    description: >-
+      Gatekeeper assessment events in Unified Logs
+      (subsystem com.apple.syspolicy). Records
+      first-launch checks, quarantine flag removal,
+      and notarisation failures.
+    category: "defense_evasion"
+    mitre_techniques: "T1553.001"
+
+  - name: "XProtect logs"
+    data_type: "macos:unified_logging"
+    path: ""
+    description: >-
+      XProtect malware scan results in Unified Logs
+      (subsystem com.apple.XProtect). Detection and
+      remediation events for known malware signatures.
+    category: "detection"
+    mitre_techniques: ""
+
+  - name: "Quarantine events"
+    data_type: "macos:quarantine"
+    path: "~/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
+    description: >-
+      Records downloads with quarantine flags: source
+      URL, download agent (browser/email), and
+      timestamp. Key artefact for initial access via
+      downloaded payloads.
+    category: "initial_access"
+    mitre_techniques: "T1566.002"
+
+  # ── Credential access ──────────────────────────────
+  - name: "Keychain access log"
+    data_type: "macos:unified_logging"
+    path: ""
+    description: >-
+      Keychain access events in Unified Logs (subsystem
+      com.apple.securityd). Records application requests
+      to read stored passwords and certificates.
+    category: "credential_access"
+    mitre_techniques: "T1555.001"
+
+  - name: "Keychain database"
+    data_type: "macos:sqlite"
+    path: "~/Library/Keychains/login.keychain-db"
+    description: >-
+      User login keychain containing stored passwords,
+      certificates, and secure notes. Extraction
+      indicates credential harvesting.
+    category: "credential_access"
+    mitre_techniques: "T1555.001"
+
+  # ── Execution ──────────────────────────────────────
+  - name: "KnowledgeC database"
+    data_type: "macos:sqlite"
+    path: "~/Library/Application Support/Knowledge/knowledgeC.db"
+    description: >-
+      Application usage tracking database. Records
+      app launch times, durations, and focus state.
+      Provides timeline of user activity and program
+      execution.
+    category: "execution"
+    mitre_techniques: ""
+
+  - name: "CUPS printing"
+    data_type: "macos:unified_logging"
+    path: ""
+    description: >-
+      CUPS print service events in Unified Logs.
+      CVE-2024-47076 and similar CUPS vulnerabilities
+      allow remote code execution via print services.
+    category: "execution"
+    mitre_techniques: "T1203"
+
+  # ── Persistence: advanced ──────────────────────────
+  - name: "Authorization plugins"
+    data_type: "macos:plist"
+    path: "/Library/Security/SecurityAgentPlugins/*.bundle"
+    description: >-
+      Authorization plugin bundles loaded during
+      login. Malicious plugins execute with elevated
+      privileges at every authentication event.
+    category: "persistence"
+    mitre_techniques: "T1547.002"
+
+  - name: "XPC services (user)"
+    data_type: "macos:plist"
+    path: "~/Library/XPCServices/*.xpc"
+    description: >-
+      Per-user XPC service bundles. Attackers may
+      deploy malicious XPC services for persistence
+      and inter-process communication hijacking.
+    category: "persistence"
+    mitre_techniques: "T1559"
+
+  - name: "Login/Logout hooks"
+    data_type: "macos:plist"
+    path: "/var/root/Library/Preferences/com.apple.loginwindow.plist"
+    description: >-
+      Deprecated but still functional login/logout
+      hook scripts configured in loginwindow plist.
+      Executes as root at login/logout.
+    category: "persistence"
+    mitre_techniques: "T1037.002"

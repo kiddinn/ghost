@@ -1,0 +1,256 @@
+# Plaso data_type → ATT&CK forensic-category map.
+#
+# Each entry pairs a plaso data_type prefix with a human-
+# readable label and a MITRE ATT&CK-aligned category used
+# by the decomposer.
+#
+# Categories: initial_access, execution, persistence,
+#   privilege_escalation, defense_evasion, credential_access,
+#   discovery, lateral_movement, collection,
+#   command_and_control, exfiltration, authentication,
+#   file_system, web, network, cloud_audit, detection,
+#   email.
+
+data_types:
+- prefix: windows:evtx
+  description: >-
+    Windows Event Logs (Security, System, Application, PowerShell Operational)
+  category: authentication
+- prefix: windows:sysmon
+  description: >-
+    Windows Sysmon (process creation, network, file, registry, DNS, image
+    load)
+  category: execution
+- prefix: windows:powershell
+  description: >-
+    PowerShell script block and module logging (Event IDs 4103, 4104)
+  category: execution
+- prefix: windows:etw
+  description: Windows ETW traces (provider-specific instrumentation)
+  category: execution
+- prefix: windows:prefetch
+  description: Windows Prefetch (program execution history)
+  category: execution
+- prefix: windows:tasks
+  description: Windows Scheduled Tasks (creation, triggers)
+  category: persistence
+- prefix: windows:srum
+  description: Windows SRUM (resource usage, network bytes)
+  category: execution
+- prefix: windows:lnk
+  description: Windows LNK shortcut files
+  category: file_system
+- prefix: windows:shell_items
+  description: Windows Shellbags (folder access history)
+  category: file_system
+- prefix: winreg
+  description: >-
+    Windows Registry hive entries (Run keys, services, MRU, Amcache, Shimcache)
+  category: persistence
+- prefix: windows:user_assist
+  description: UserAssist (GUI program execution counts)
+  category: execution
+- prefix: windows:amcache
+  description: Amcache.hve (installed program metadata, SHA-1 hashes)
+  category: execution
+- prefix: windows:appcompat
+  description: Shimcache / AppCompatCache (executable path + timestamp)
+  category: execution
+- prefix: windows:services
+  description: Windows service installation and configuration changes
+  category: persistence
+- prefix: windows:wmi
+  description: WMI persistence (event filters, consumers, bindings)
+  category: persistence
+- prefix: windows:bits
+  description: BITS transfer jobs (download/upload)
+  category: command_and_control
+- prefix: windows:firewall
+  description: Windows Firewall log entries
+  category: network
+- prefix: windows:rdp
+  description: RDP bitmap and connection cache entries
+  category: lateral_movement
+- prefix: windows:terminal_services
+  description: Terminal Services connection events
+  category: lateral_movement
+- prefix: windows:recycle_bin
+  description: Windows Recycle Bin ($I / $R) entries
+  category: defense_evasion
+- prefix: windows:thumbnail
+  description: Thumbnail and icon cache entries
+  category: file_system
+- prefix: fs:stat
+  description: File system metadata (MFT, inode timestamps)
+  category: file_system
+- prefix: fs:mactime
+  description: File system MAC times (bodyfile)
+  category: file_system
+- prefix: fs:ntfs
+  description: NTFS-specific metadata ($MFT, $UsnJrnl, $LogFile)
+  category: file_system
+- prefix: syslog
+  description: Syslog entries (Linux/macOS system logs)
+  category: authentication
+- prefix: linux:utmp
+  description: Linux utmp/wtmp logon records
+  category: authentication
+- prefix: linux:audit
+  description: Linux auditd records (SYSCALL, EXECVE, USER_AUTH, etc.)
+  category: authentication
+- prefix: linux:journal
+  description: systemd journal entries
+  category: execution
+- prefix: linux:dpkg
+  description: Debian/Ubuntu package install logs
+  category: persistence
+- prefix: linux:yum
+  description: RHEL/CentOS/Fedora package install logs
+  category: persistence
+- prefix: linux:cron
+  description: Cron job execution logs
+  category: persistence
+- prefix: linux:selinux
+  description: SELinux policy violations
+  category: defense_evasion
+- prefix: bash:history
+  description: Shell history files (bash, zsh, fish)
+  category: execution
+- prefix: macos:plist
+  description: macOS plist files (preferences, LaunchAgents/Daemons)
+  category: persistence
+- prefix: macos:unified_logging
+  description: macOS Unified Logs (subsystem filtering)
+  category: authentication
+- prefix: macos:asl
+  description: macOS Apple System Log entries
+  category: authentication
+- prefix: macos:fsevent
+  description: macOS FSEvents (file system change journal)
+  category: file_system
+- prefix: macos:keychain
+  description: macOS Keychain item metadata
+  category: credential_access
+- prefix: macos:tcc
+  description: macOS TCC (Transparency, Consent, Control) permissions
+  category: privilege_escalation
+- prefix: macos:quarantine
+  description: macOS Quarantine events (downloaded files)
+  category: initial_access
+- prefix: macos:spotlight
+  description: macOS Spotlight index metadata
+  category: file_system
+- prefix: macos:xprotect
+  description: macOS XProtect detection events
+  category: detection
+- prefix: bsm:event
+  description: BSM/OpenBSM audit events (macOS/FreeBSD)
+  category: authentication
+- prefix: olecf
+  description: OLE compound files (Office docs, jump lists)
+  category: file_system
+- prefix: olecf:msg
+  description: Outlook MSG e-mail files
+  category: email
+- prefix: pst:item
+  description: Outlook PST mailbox items
+  category: email
+- prefix: pe
+  description: PE binary metadata (imports, sections, signed/unsigned)
+  category: execution
+- prefix: chrome:history
+  description: Chrome browser history
+  category: web
+- prefix: chrome:cache
+  description: Chrome browser cache entries
+  category: web
+- prefix: chrome:cookies
+  description: Chrome cookies
+  category: web
+- prefix: chrome:downloads
+  description: Chrome download records
+  category: initial_access
+- prefix: chrome:extensions
+  description: Chrome extension install records
+  category: persistence
+- prefix: firefox
+  description: Firefox browser history
+  category: web
+- prefix: firefox:downloads
+  description: Firefox download records
+  category: initial_access
+- prefix: safari:history
+  description: Safari browser history
+  category: web
+- prefix: edge:history
+  description: Microsoft Edge browser history
+  category: web
+- prefix: apache:access
+  description: Apache access logs
+  category: web
+- prefix: iis
+  description: IIS web server logs
+  category: web
+- prefix: nginx:access
+  description: Nginx access logs
+  category: web
+- prefix: aws:cloudtrail
+  description: AWS CloudTrail audit logs
+  category: cloud_audit
+- prefix: gcp:log
+  description: Google Cloud audit logs
+  category: cloud_audit
+- prefix: 'azure:'
+  description: Azure activity and resource logs
+  category: cloud_audit
+- prefix: o365:audit
+  description: Microsoft 365 unified audit logs
+  category: cloud_audit
+- prefix: gws:audit
+  description: Google Workspace audit logs
+  category: cloud_audit
+- prefix: docker:json
+  description: Docker container JSON logs
+  category: execution
+- prefix: 'kubernetes:'
+  description: Kubernetes audit and event logs
+  category: cloud_audit
+- prefix: pcap
+  description: Packet capture data (PCAP/PCAPNG)
+  category: network
+- prefix: zeek
+  description: Zeek/Bro network connection logs
+  category: network
+- prefix: suricata
+  description: Suricata IDS/IPS alerts and flow logs
+  category: detection
+- prefix: snort
+  description: Snort IDS alert logs
+  category: detection
+- prefix: netflow
+  description: NetFlow / IPFIX flow records
+  category: network
+- prefix: dns:query
+  description: DNS query logs (passive DNS)
+  category: network
+- prefix: sophos:av
+  description: Sophos AV alerts
+  category: detection
+- prefix: av:defender
+  description: Microsoft Defender alerts and scan results
+  category: detection
+- prefix: yara
+  description: YARA rule match results
+  category: detection
+- prefix: clamav
+  description: ClamAV scan results
+  category: detection
+- prefix: 'volatility:'
+  description: Volatility memory analysis plugin output
+  category: credential_access
+- prefix: 'rekall:'
+  description: Rekall memory analysis plugin output
+  category: credential_access
+- prefix: android:logcat
+  description: Android logcat entries
+  category: execution

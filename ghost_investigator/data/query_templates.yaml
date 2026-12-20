@@ -1,0 +1,1671 @@
+# Forensic query template library for Timesketch.
+#
+# Each template is a proven OpenSearch/Lucene query pattern
+# that the Query Expert can adapt verbatim or modify to fit
+# a specific sub-question. Templates are recalled by keyword
+# and MITRE technique match against the sub-question.
+
+templates:
+  # ── Initial Access ──────────────────────────────────
+  - name: "phishing_email_attachment"
+    description: >-
+      Detect downloaded email attachments and quarantined
+      files that may indicate phishing delivery.
+    filter:
+      and:
+      - in:
+          field: data_type
+          values: ['macos:quarantine', 'chrome:downloads', 'firefox:downloads']
+      - or:
+        - text: {value: doc, field: message}
+        - text: {value: docx, field: message}
+        - text: {value: xls, field: message}
+        - text: {value: xlsx, field: message}
+        - text: {value: pdf, field: message}
+        - text: {value: zip, field: message}
+        - text: {value: rar, field: message}
+        - text: {value: iso, field: message}
+        - text: {value: img, field: message}
+    data_types:
+      - "macos:quarantine"
+      - "chrome:downloads"
+      - "firefox:downloads"
+    mitre_techniques:
+      - "T1566.001"
+    category: "initial_access"
+
+  - name: "browser_download_executables"
+    description: >-
+      Browser downloads of executable file types.
+    filter:
+      and:
+      - in:
+          field: data_type
+          values: ['chrome:downloads', 'firefox:downloads']
+      - or:
+        - text: {value: exe, field: message}
+        - text: {value: msi, field: message}
+        - text: {value: bat, field: message}
+        - text: {value: cmd, field: message}
+        - text: {value: ps1, field: message}
+        - text: {value: vbs, field: message}
+        - text: {value: js, field: message}
+        - text: {value: hta, field: message}
+        - text: {value: scr, field: message}
+    data_types:
+      - "chrome:downloads"
+      - "firefox:downloads"
+    mitre_techniques:
+      - "T1566.002"
+    category: "initial_access"
+
+  # ── Execution ───────────────────────────────────────
+  - name: "powershell_encoded_command"
+    description: >-
+      PowerShell execution with encoded command (-enc)
+      often used to obfuscate malicious scripts.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - text: {value: powershell, field: message}
+      - text: {value: -enc, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1059.001"
+    category: "execution"
+
+  - name: "powershell_script_block_logging"
+    description: >-
+      PowerShell script block events (Event ID 4104)
+      capturing full script content.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4104}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1059.001"
+    category: "execution"
+
+  - name: "sysmon_process_create"
+    description: >-
+      Sysmon Event ID 1: process creation with full
+      command line and parent process.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 1}
+      - text: {value: Microsoft-Windows-Sysmon, field: source_name}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1059"
+    category: "execution"
+
+  - name: "suspicious_parent_child"
+    description: >-
+      Suspicious parent-child process relationships
+      (e.g. Office spawning cmd/powershell).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 1}
+      - or:
+        - text: {value: WINWORD, field: message}
+        - text: {value: EXCEL, field: message}
+        - text: {value: OUTLOOK, field: message}
+        - text: {value: POWERPNT, field: message}
+      - or:
+        - text: {value: cmd, field: message}
+        - text: {value: powershell, field: message}
+        - text: {value: wscript, field: message}
+        - text: {value: cscript, field: message}
+        - text: {value: mshta, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1059"
+      - "T1204.002"
+    category: "execution"
+
+  - name: "cmd_shell_execution"
+    description: >-
+      Command shell (cmd.exe) execution events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 1}
+      - text: {value: cmd.exe, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1059.003"
+    category: "execution"
+
+  - name: "wmi_execution"
+    description: >-
+      WMI-based command execution.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - or:
+        - text: {value: wmiprvse, field: message}
+        - text: {value: wmic, field: message}
+        - text: {value: WmiPrvSE.exe, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1047"
+    category: "execution"
+
+  - name: "linux_shell_history"
+    description: >-
+      Shell command history from bash or zsh.
+    filter:
+      eq: {field: data_type, value: 'bash:history'}
+    data_types:
+      - "bash:history"
+    mitre_techniques:
+      - "T1059.004"
+    category: "execution"
+
+  - name: "prefetch_execution"
+    description: >-
+      Windows Prefetch evidence of program execution.
+    filter:
+      prefix: {field: data_type, value: 'windows:prefetch'}
+    data_types:
+      - "windows:prefetch"
+    mitre_techniques:
+      - "T1059"
+    category: "execution"
+
+  - name: "linux_auditd_execve"
+    description: >-
+      Linux auditd EXECVE records capturing command
+      execution with full arguments.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'linux:audit'}
+      - text: {value: EXECVE, field: message}
+    data_types:
+      - "linux:audit"
+    mitre_techniques:
+      - "T1059.004"
+    category: "execution"
+
+  # ── Persistence ─────────────────────────────────────
+  - name: "windows_scheduled_task_create"
+    description: >-
+      Scheduled task creation via Security Event ID 4698.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4698}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1053.005"
+    category: "persistence"
+
+  - name: "windows_service_install"
+    description: >-
+      New Windows service installation (System Event
+      ID 7045).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 7045}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1543.003"
+    category: "persistence"
+
+  - name: "registry_run_keys"
+    description: >-
+      Registry Run/RunOnce key modifications for
+      persistence.
+    filter:
+      and:
+      - prefix: {field: data_type, value: winreg}
+      - text: {value: CurrentVersion, field: message}
+      - text: {value: Run, field: message}
+    data_types:
+      - "winreg"
+    mitre_techniques:
+      - "T1547.001"
+    category: "persistence"
+
+  - name: "sysmon_registry_value_set"
+    description: >-
+      Sysmon Event ID 13: registry value set — detects
+      persistence via registry modification.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 13}
+      - text: {value: Microsoft-Windows-Sysmon, field: source_name}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1547.001"
+      - "T1112"
+    category: "persistence"
+
+  - name: "macos_launch_agent"
+    description: >-
+      macOS LaunchAgent/LaunchDaemon plist creation or
+      modification for persistence.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'macos:plist'}
+      - or:
+        - text: {value: LaunchAgents, field: message}
+        - text: {value: LaunchDaemons, field: message}
+    data_types:
+      - "macos:plist"
+    mitre_techniques:
+      - "T1543.001"
+    category: "persistence"
+
+  - name: "linux_cron_persistence"
+    description: >-
+      Linux cron job creation or modification.
+    filter:
+      or:
+      - eq: {field: data_type, value: 'linux:cron'}
+      - and:
+        - text: {value: crontab, field: message}
+        - eq: {field: data_type, value: syslog}
+    data_types:
+      - "linux:cron"
+      - "syslog"
+    mitre_techniques:
+      - "T1053.003"
+    category: "persistence"
+
+  - name: "linux_systemd_service"
+    description: >-
+      Systemd service creation events in journal logs.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'linux:journal'}
+      - text: {value: systemd, field: message}
+      - text: {value: service, field: message}
+      - text: {value: Started, field: message}
+    data_types:
+      - "linux:journal"
+    mitre_techniques:
+      - "T1543.002"
+    category: "persistence"
+
+  - name: "startup_folder_items"
+    description: >-
+      Items placed in Windows Startup folders.
+    filter:
+      and:
+      - text: {value: Start Menu, field: message}
+      - text: {value: Startup, field: message}
+      - in:
+          field: data_type
+          values: ['fs:stat', 'windows:lnk']
+    data_types:
+      - "fs:stat"
+      - "windows:lnk"
+    mitre_techniques:
+      - "T1547.001"
+    category: "persistence"
+
+  - name: "windows_wmi_persistence"
+    description: >-
+      WMI event subscription persistence.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [5857, 5858, 5859, 5860, 5861]
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1546.003"
+    category: "persistence"
+
+  - name: "dpkg_package_install"
+    description: >-
+      Debian/Ubuntu package installation events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'linux:dpkg'}
+      - text: {value: install, field: message}
+    data_types:
+      - "linux:dpkg"
+    mitre_techniques:
+      - "T1546.016"
+    category: "persistence"
+
+  # ── Privilege Escalation ────────────────────────────
+  - name: "sudo_invocation"
+    description: >-
+      Sudo command invocations in auth.log or secure.
+    filter:
+      and:
+      - eq: {field: data_type, value: syslog}
+      - text: {value: sudo, field: message}
+      - text: {value: COMMAND, field: message}
+    data_types:
+      - "syslog"
+    mitre_techniques:
+      - "T1548.003"
+    category: "privilege_escalation"
+
+  - name: "uac_bypass_attempt"
+    description: >-
+      Windows UAC bypass attempts via event logs.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - or:
+        - text: {value: consent.exe, field: message}
+        - text: {value: fodhelper, field: message}
+        - text: {value: eventvwr.exe, field: message}
+        - text: {value: sdclt.exe, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1548.002"
+    category: "privilege_escalation"
+
+  - name: "token_manipulation"
+    description: >-
+      Windows special privileges assigned to logon
+      (Event ID 4672) indicating admin token.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4672}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1134"
+    category: "privilege_escalation"
+
+  # ── Defense Evasion ─────────────────────────────────
+  - name: "event_log_cleared"
+    description: >-
+      Windows event log cleared (Security 1102,
+      System 104).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [1102, 104]
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1070.001"
+    category: "defense_evasion"
+
+  - name: "timestomping_detection"
+    description: >-
+      File system timestamp anomalies — mtime/ctime
+      inconsistencies suggesting timestomping.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'fs:stat'}
+      - or:
+        - text: {value: mtime, field: timestamp_desc}
+        - text: {value: crtime, field: timestamp_desc}
+    data_types:
+      - "fs:stat"
+    mitre_techniques:
+      - "T1070.006"
+    category: "defense_evasion"
+
+  - name: "sysmon_file_delete"
+    description: >-
+      Sysmon file deletion events (Event IDs 23, 26).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [23, 26]
+      - text: {value: Microsoft-Windows-Sysmon, field: source_name}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1070.004"
+    category: "defense_evasion"
+
+  - name: "defender_disabled"
+    description: >-
+      Windows Defender tamper or disable events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - text: {value: Windows Defender, field: message}
+      - or:
+        - text: {value: disabled, field: message}
+        - text: {value: tamper, field: message}
+        - text: {value: TamperProtection, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1562.001"
+    category: "defense_evasion"
+
+  - name: "recycle_bin_artifacts"
+    description: >-
+      Windows Recycle Bin entries — may indicate
+      evidence deletion.
+    filter:
+      eq: {field: data_type, value: 'windows:recycle_bin'}
+    data_types:
+      - "windows:recycle_bin"
+    mitre_techniques:
+      - "T1070.004"
+    category: "defense_evasion"
+
+  # ── Credential Access ───────────────────────────────
+  - name: "lsass_access"
+    description: >-
+      Sysmon Event ID 10: process access to lsass.exe
+      indicating credential dumping.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 10}
+      - text: {value: lsass.exe, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1003.001"
+    category: "credential_access"
+
+  - name: "credential_dump_tools"
+    description: >-
+      Known credential dumping tool names in event logs.
+    filter:
+      or:
+      - text: {value: mimikatz, field: message}
+      - text: {value: sekurlsa, field: message}
+      - text: {value: procdump, field: message}
+      - text: {value: gsecdump, field: message}
+      - text: {value: wce.exe, field: message}
+      - text: {value: lazagne, field: message}
+      - and:
+        - text: {value: credential, field: message}
+        - text: {value: dump, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1003"
+    category: "credential_access"
+
+  - name: "kerberoasting"
+    description: >-
+      Kerberos TGS requests (Event ID 4769) with
+      RC4 encryption indicating Kerberoasting.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4769}
+      - text: {value: '0x17', field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1558.003"
+    category: "credential_access"
+
+  - name: "brute_force_login"
+    description: >-
+      Failed authentication attempts indicating brute
+      force (Windows 4625 or Linux auth.log).
+    filter:
+      or:
+      - and:
+        - eq: {field: data_type, value: 'windows:evtx:record'}
+        - eq: {field: event_identifier, value: 4625}
+      - and:
+        - eq: {field: data_type, value: syslog}
+        - text: {value: Failed password, field: message}
+    data_types:
+      - "windows:evtx:record"
+      - "syslog"
+    mitre_techniques:
+      - "T1110"
+    category: "credential_access"
+    next:
+      - "successful_logon_windows"
+
+  - name: "sam_database_access"
+    description: >-
+      Access to SAM database or shadow file for
+      offline credential extraction.
+    filter:
+      and:
+      - or:
+        - text: {value: SAM, field: message}
+        - text: {value: shadow, field: message}
+        - and:
+          - text: {value: SYSTEM, field: message}
+          - text: {value: hive, field: message}
+      - in:
+          field: data_type
+          values: ['windows:evtx:record', 'fs:stat']
+    data_types:
+      - "windows:evtx:record"
+      - "fs:stat"
+    mitre_techniques:
+      - "T1003.002"
+    category: "credential_access"
+
+  # ── Discovery ───────────────────────────────────────
+  - name: "network_discovery_commands"
+    description: >-
+      Network discovery commands (ipconfig, ifconfig,
+      net view, arp, nslookup, etc.).
+    filter:
+      or:
+      - text: {value: ipconfig, field: message}
+      - text: {value: ifconfig, field: message}
+      - text: {value: net view, field: message}
+      - text: {value: net user, field: message}
+      - text: {value: net group, field: message}
+      - text: {value: net localgroup, field: message}
+      - text: {value: arp, field: message}
+      - text: {value: nslookup, field: message}
+      - text: {value: systeminfo, field: message}
+      - text: {value: whoami, field: message}
+    data_types:
+      - "windows:evtx:record"
+      - "bash:history"
+    mitre_techniques:
+      - "T1016"
+      - "T1069"
+      - "T1087"
+    category: "discovery"
+
+  - name: "ad_enumeration"
+    description: >-
+      Active Directory enumeration tools and commands.
+    filter:
+      or:
+      - text: {value: ldapsearch, field: message}
+      - text: {value: Get-ADUser, field: message}
+      - text: {value: Get-ADComputer, field: message}
+      - text: {value: Get-ADGroup, field: message}
+      - text: {value: dsquery, field: message}
+      - text: {value: adfind, field: message}
+      - text: {value: bloodhound, field: message}
+      - text: {value: sharphound, field: message}
+    data_types:
+      - "windows:evtx:record"
+      - "bash:history"
+    mitre_techniques:
+      - "T1087.002"
+      - "T1069.002"
+    category: "discovery"
+
+  # ── Lateral Movement ────────────────────────────────
+  - name: "rdp_successful_logon"
+    description: >-
+      Successful RDP logon (Event ID 4624, logon
+      type 10).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4624}
+      - text: {value: Logon Type, field: message}
+      - text: {value: '10', field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1021.001"
+    category: "lateral_movement"
+    next:
+      - "account_created"
+      - "windows_service_install"
+      - "windows_scheduled_task_create"
+
+  - name: "psexec_lateral_movement"
+    description: >-
+      PsExec-style lateral movement indicators.
+    filter:
+      or:
+      - and:
+        - eq: {field: data_type, value: 'windows:evtx:record'}
+        - eq: {field: event_identifier, value: 7045}
+        - text: {value: PSEXESVC, field: message}
+      - text: {value: psexec, field: message}
+      - text: {value: PsExec.exe, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1021.002"
+      - "T1569.002"
+    category: "lateral_movement"
+
+  - name: "ssh_lateral_movement"
+    description: >-
+      SSH connection events (accepted/failed) for
+      lateral movement detection.
+    filter:
+      or:
+      - eq: {field: data_type, value: 'syslog:ssh:login'}
+      - and:
+        - eq: {field: data_type, value: 'syslog:line'}
+        - text: {value: sshd, field: reporter}
+        - or:
+          - text: {value: Failed password, field: body}
+          - text: {value: Invalid user, field: body}
+    data_types:
+      - "syslog:ssh:login"
+      - "syslog:line"
+    mitre_techniques:
+      - "T1021.004"
+    category: "lateral_movement"
+
+  - name: "windows_admin_shares"
+    description: >-
+      Access to Windows admin shares (C$, ADMIN$, IPC$).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 5140}
+      - or:
+        - text: {value: C$, field: message}
+        - text: {value: ADMIN$, field: message}
+        - text: {value: IPC$, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1021.002"
+    category: "lateral_movement"
+
+  - name: "wmi_remote_execution"
+    description: >-
+      Remote WMI execution events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [5857, 5858]
+      - or:
+        - text: {value: Win32_Process, field: message}
+        - text: {value: Create, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1047"
+    category: "lateral_movement"
+
+  - name: "logon_type_3_network"
+    description: >-
+      Network logon events (type 3) indicating remote
+      access.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4624}
+      - text: {value: Logon Type, field: message}
+      - text: {value: '3', field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1021"
+    category: "lateral_movement"
+
+  # ── Collection ──────────────────────────────────────
+  - name: "archive_creation"
+    description: >-
+      File archiving tools used for data staging.
+    filter:
+      and:
+      - or:
+        - text: {value: rar, field: message}
+        - text: {value: 7z, field: message}
+        - text: {value: zip, field: message}
+        - text: {value: tar, field: message}
+        - text: {value: compress, field: message}
+        - text: {value: archive, field: message}
+      - in:
+          field: data_type
+          values: ['windows:evtx:record', 'bash:history', 'fs:stat']
+    data_types:
+      - "windows:evtx:record"
+      - "bash:history"
+      - "fs:stat"
+    mitre_techniques:
+      - "T1560.001"
+    category: "collection"
+
+  - name: "clipboard_access"
+    description: >-
+      Clipboard data access or capture tools.
+    filter:
+      or:
+      - text: {value: clipboard, field: message}
+      - text: {value: Get-Clipboard, field: message}
+      - text: {value: xclip, field: message}
+      - text: {value: xsel, field: message}
+      - text: {value: pbcopy, field: message}
+    data_types:
+      - "windows:evtx:record"
+      - "bash:history"
+    mitre_techniques:
+      - "T1115"
+    category: "collection"
+
+  # ── Command and Control ─────────────────────────────
+  - name: "dns_tunneling_indicators"
+    description: >-
+      Unusually long DNS queries or high query volume
+      suggesting DNS tunneling.
+    query_string: >-
+      data_type:"dns:query" AND message:/[a-z0-9]{30,}/
+    data_types:
+      - "dns:query"
+    mitre_techniques:
+      - "T1071.004"
+    category: "command_and_control"
+
+  - name: "bits_transfer"
+    description: >-
+      BITS transfer jobs potentially used for C2 or
+      download.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [59, 60, 61]
+      - text: {value: Microsoft-Windows-Bits-Client, field: source_name}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1197"
+    category: "command_and_control"
+
+  - name: "sysmon_dns_query"
+    description: >-
+      Sysmon Event ID 22: DNS query events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 22}
+      - text: {value: Microsoft-Windows-Sysmon, field: source_name}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1071.004"
+    category: "command_and_control"
+
+  # ── Exfiltration ────────────────────────────────────
+  - name: "large_file_transfer"
+    description: >-
+      Large outbound transfers or staging of data for
+      exfiltration.
+    filter:
+      and:
+      - or:
+        - text: {value: curl, field: message}
+        - text: {value: wget, field: message}
+        - text: {value: scp, field: message}
+        - text: {value: sftp, field: message}
+        - text: {value: Invoke-WebRequest, field: message}
+        - text: {value: Invoke-RestMethod, field: message}
+        - text: {value: certutil, field: message}
+        - text: {value: bitsadmin, field: message}
+      - in:
+          field: data_type
+          values: ['windows:evtx:record', 'bash:history']
+    data_types:
+      - "windows:evtx:record"
+      - "bash:history"
+    mitre_techniques:
+      - "T1048"
+      - "T1567"
+    category: "exfiltration"
+
+  # ── Authentication ──────────────────────────────────
+  - name: "successful_logon_windows"
+    description: >-
+      Successful Windows logon events (Event ID 4624).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4624}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1078"
+    category: "authentication"
+
+  - name: "failed_logon_windows"
+    description: >-
+      Failed Windows logon events (Event ID 4625).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 4625}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1110"
+    category: "authentication"
+    next:
+      - "successful_logon_windows"
+
+  - name: "account_created"
+    description: >-
+      New user account creation (Windows 4720, Linux
+      useradd).
+    filter:
+      or:
+      - and:
+        - eq: {field: data_type, value: 'windows:evtx:record'}
+        - eq: {field: event_identifier, value: 4720}
+      - and:
+        - eq: {field: data_type, value: syslog}
+        - text: {value: useradd, field: message}
+    data_types:
+      - "windows:evtx:record"
+      - "syslog"
+    mitre_techniques:
+      - "T1136.001"
+    category: "authentication"
+    next:
+      - "account_added_to_group"
+
+  - name: "account_added_to_group"
+    description: >-
+      Account added to a security group (Windows
+      4728/4732/4756).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [4728, 4732, 4756]
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1098"
+    category: "authentication"
+
+  - name: "linux_ssh_auth"
+    description: >-
+      SSH authentication events (accepted/failed) in
+      Linux auth logs.
+    filter:
+      or:
+      - eq: {field: data_type, value: 'syslog:ssh:login'}
+      - and:
+        - eq: {field: data_type, value: 'syslog:line'}
+        - text: {value: sshd, field: reporter}
+        - or:
+          - text: {value: Failed password, field: body}
+          - text: {value: Invalid user, field: body}
+    data_types:
+      - "syslog:ssh:login"
+      - "syslog:line"
+    mitre_techniques:
+      - "T1078"
+      - "T1021.004"
+    category: "authentication"
+
+  - name: "password_change"
+    description: >-
+      Password change or reset events.
+    filter:
+      or:
+      - and:
+        - eq: {field: data_type, value: 'windows:evtx:record'}
+        - in:
+            field: event_identifier
+            values: [4723, 4724]
+      - and:
+        - eq: {field: data_type, value: syslog}
+        - or:
+          - text: {value: password changed, field: message}
+          - text: {value: passwd, field: message}
+    data_types:
+      - "windows:evtx:record"
+      - "syslog"
+    mitre_techniques:
+      - "T1098"
+    category: "authentication"
+
+  # ── Network ─────────────────────────────────────────
+  - name: "sysmon_network_connection"
+    description: >-
+      Sysmon Event ID 3: network connection events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 3}
+      - text: {value: Microsoft-Windows-Sysmon, field: source_name}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1071"
+    category: "network"
+
+  - name: "firewall_blocked"
+    description: >-
+      Windows Firewall blocked connection events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - eq: {field: event_identifier, value: 5157}
+      - text: {value: blocked, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques: []
+    category: "network"
+
+  - name: "suricata_alerts"
+    description: >-
+      Suricata IDS alerts for network-based detection.
+    filter:
+      and:
+      - prefix: {field: data_type, value: suricata}
+      - text: {value: alert, field: message}
+    data_types:
+      - "suricata"
+    mitre_techniques: []
+    category: "detection"
+
+  # ── Web ─────────────────────────────────────────────
+  - name: "web_shell_indicators"
+    description: >-
+      Web server access logs with web shell indicators.
+    filter:
+      and:
+      - or:
+        - in:
+            field: data_type
+            values: ['apache:access', 'nginx:access']
+        - prefix: {field: data_type, value: iis}
+      - or:
+        - text: {value: cmd, field: message}
+        - text: {value: exec, field: message}
+        - text: {value: system, field: message}
+        - text: {value: passthru, field: message}
+        - text: {value: eval, field: message}
+        - text: {value: whoami, field: message}
+        - text: {value: /c/, field: message}
+        - text: {value: shell, field: message}
+        - text: {value: upload, field: message}
+    data_types:
+      - "apache:access"
+      - "nginx:access"
+      - "iis"
+    mitre_techniques:
+      - "T1505.003"
+    category: "web"
+
+  - name: "browser_history_search"
+    description: >-
+      Browser history events from any supported browser.
+    filter:
+      in:
+        field: data_type
+        values: ['chrome:history', firefox, 'safari:history', 'edge:history']
+    data_types:
+      - "chrome:history"
+      - "firefox"
+      - "safari:history"
+      - "edge:history"
+    mitre_techniques: []
+    category: "web"
+
+  # ── File System ─────────────────────────────────────
+  - name: "file_creation_timeline"
+    description: >-
+      File system creation timestamps for timeline
+      reconstruction.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'fs:stat'}
+      - or:
+        - text: {value: crtime, field: timestamp_desc}
+        - text: {value: Creation Time, field: timestamp_desc}
+    data_types:
+      - "fs:stat"
+    mitre_techniques: []
+    category: "file_system"
+
+  - name: "temp_directory_artifacts"
+    description: >-
+      Files in temporary directories (common malware
+      staging areas).
+    filter:
+      and:
+      - eq: {field: data_type, value: 'fs:stat'}
+      - or:
+        - text: {value: Temp, field: message}
+        - text: {value: tmp, field: message}
+        - text: {value: dev/shm, field: message}
+        - and:
+          - text: {value: AppData, field: message}
+          - text: {value: Local, field: message}
+          - text: {value: Temp, field: message}
+    data_types:
+      - "fs:stat"
+    mitre_techniques: []
+    category: "file_system"
+
+  - name: "usn_journal_changes"
+    description: >-
+      NTFS USN Journal file change entries.
+    filter:
+      and:
+      - prefix: {field: data_type, value: 'fs:ntfs'}
+      - text: {value: USN, field: message}
+    data_types:
+      - "fs:ntfs"
+    mitre_techniques: []
+    category: "file_system"
+
+  - name: "macos_fsevents"
+    description: >-
+      macOS FSEvents file system change journal.
+    filter:
+      eq: {field: data_type, value: 'macos:fsevent'}
+    data_types:
+      - "macos:fsevent"
+    mitre_techniques: []
+    category: "file_system"
+
+  # ── Cloud ───────────────────────────────────────────
+  - name: "aws_console_login"
+    description: >-
+      AWS Console login events in CloudTrail.
+    filter:
+      and:
+      - prefix: {field: data_type, value: 'aws:cloudtrail'}
+      - text: {value: ConsoleLogin, field: message}
+    data_types:
+      - "aws:cloudtrail"
+    mitre_techniques:
+      - "T1078.004"
+    category: "cloud_audit"
+
+  - name: "o365_mailbox_access"
+    description: >-
+      Microsoft 365 mailbox access or delegation events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'o365:audit'}
+      - or:
+        - text: {value: MailboxLogin, field: message}
+        - text: {value: Set-Mailbox, field: message}
+        - text: {value: Add-MailboxPermission, field: message}
+    data_types:
+      - "o365:audit"
+    mitre_techniques:
+      - "T1114.002"
+    category: "cloud_audit"
+
+  - name: "vssadmin_shadow_delete"
+    description: >-
+      Volume Shadow Copy deletion via vssadmin, commonly
+      used by ransomware to prevent recovery.
+    filter:
+      and:
+      - text: {value: vssadmin, field: message}
+      - or:
+        - text: {value: delete, field: message}
+        - text: {value: resize, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1490"
+    category: "impact"
+
+  - name: "wmic_shadowcopy_delete"
+    description: >-
+      Volume Shadow Copy deletion via WMIC or
+      PowerShell WMI, an alternative to vssadmin.
+    filter:
+      or:
+      - and:
+        - text: {value: wmic, field: message}
+        - text: {value: shadowcopy, field: message}
+        - text: {value: delete, field: message}
+      - and:
+        - text: {value: Win32_ShadowCopy, field: message}
+        - text: {value: Delete, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1490"
+    category: "impact"
+
+  - name: "bcdedit_recovery_disable"
+    description: >-
+      Ransomware disabling Windows recovery options
+      via bcdedit to prevent safe-mode boot.
+    filter:
+      and:
+      - text: {value: bcdedit, field: message}
+      - or:
+        - text: {value: recoveryenabled, field: message}
+        - text: {value: bootstatuspolicy, field: message}
+        - text: {value: safeboot, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1490"
+    category: "impact"
+
+  - name: "backup_catalog_deleted"
+    description: >-
+      Windows Backup catalog deletion (Event 524) or
+      wbadmin delete operations indicating backup
+      removal before ransomware deployment.
+    filter:
+      or:
+      - and:
+        - eq: {field: event_identifier, value: 524}
+        - text: {value: Microsoft-Windows-Backup, field: source_name}
+      - and:
+        - text: {value: wbadmin, field: message}
+        - text: {value: delete, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1490"
+    category: "impact"
+
+  - name: "security_service_stopped"
+    description: >-
+      Security or backup services stopped or disabled
+      (Events 7036/7040), common ransomware precursor.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'windows:evtx:record'}
+      - in:
+          field: event_identifier
+          values: [7036, 7040]
+      - or:
+        - text: {value: stopped, field: message}
+        - text: {value: disabled, field: message}
+      - or:
+        - text: {value: Defender, field: message}
+        - text: {value: MsMpSvc, field: message}
+        - text: {value: WinDefend, field: message}
+        - text: {value: backup, field: message}
+        - text: {value: Veeam, field: message}
+        - text: {value: wscsvc, field: message}
+        - text: {value: MSSQL, field: message}
+        - text: {value: VSS, field: message}
+        - text: {value: Sophos, field: message}
+        - text: {value: CrowdStrike, field: message}
+        - text: {value: SentinelOne, field: message}
+        - text: {value: Carbon Black, field: message}
+    data_types:
+      - "windows:evtx:record"
+    mitre_techniques:
+      - "T1489"
+    category: "impact"
+
+  - name: "ransomware_note_creation"
+    description: >-
+      Detect creation of common ransomware note
+      filenames on the filesystem.
+    filter:
+      and:
+      - or:
+        - text: {value: readme, field: message}
+        - text: {value: RECOVER, field: message}
+        - text: {value: DECRYPT, field: message}
+        - text: {value: RESTORE, field: message}
+        - text: {value: HOW_TO, field: message}
+        - text: {value: RANSOM, field: message}
+        - text: {value: '!!', field: message}
+        - text: {value: _readme, field: message}
+      - or:
+        - text: {value: txt, field: message}
+        - text: {value: html, field: message}
+        - text: {value: hta, field: message}
+    data_types:
+      - "fs:stat"
+    mitre_techniques:
+      - "T1486"
+    category: "impact"
+
+  - name: "mass_file_rename"
+    description: >-
+      Mass file operations with ransomware extension
+      patterns indicating encryption activity.
+    filter:
+      or:
+      - text: {value: .encrypted, field: message}
+      - text: {value: .locked, field: message}
+      - text: {value: .crypt, field: message}
+      - text: {value: .enc, field: message}
+      - text: {value: .zzzzz, field: message}
+      - text: {value: .locky, field: message}
+      - text: {value: .cerber, field: message}
+      - text: {value: .ransom, field: message}
+      - text: {value: .wncry, field: message}
+      - text: {value: .WNCRY, field: message}
+    data_types:
+      - "fs:stat"
+    mitre_techniques:
+      - "T1486"
+    category: "impact"
+
+  - name: "disk_wipe_commands"
+    description: >-
+      Disk or partition wipe commands indicating
+      destructive intent (Linux/macOS).
+    filter:
+      or:
+      - text: {value: dd if=/dev/zero, field: message}
+      - text: {value: dd if=/dev/urandom, field: message}
+      - text: {value: shred, field: message}
+      - text: {value: wipefs, field: message}
+      - text: {value: mkfs, field: message}
+      - text: {value: rm -rf /, field: message}
+    data_types:
+      - "bash:history"
+      - "linux:audit"
+    mitre_techniques:
+      - "T1561.001"
+      - "T1561.002"
+    category: "impact"
+
+  # ── Cloud: AWS ─────────────────────────────────────
+  - name: "aws_iam_user_creation"
+    description: >-
+      AWS IAM user creation or access key generation
+      events in CloudTrail.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: CreateUser, field: message}
+        - text: {value: CreateAccessKey, field: message}
+        - text: {value: CreateLoginProfile, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1136.003"
+    category: "cloud_audit"
+
+  - name: "aws_iam_policy_change"
+    description: >-
+      IAM policy attachment or role assumption changes
+      indicating privilege escalation.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: AttachUserPolicy, field: message}
+        - text: {value: AttachRolePolicy, field: message}
+        - text: {value: PutUserPolicy, field: message}
+        - text: {value: PutRolePolicy, field: message}
+        - text: {value: AssumeRole, field: message}
+        - text: {value: CreateRole, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1098"
+      - "T1078.004"
+    category: "cloud_audit"
+
+  - name: "aws_cloudtrail_disable"
+    description: >-
+      CloudTrail logging disabled or trail deleted,
+      a classic defense evasion technique.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: StopLogging, field: message}
+        - text: {value: DeleteTrail, field: message}
+        - text: {value: UpdateTrail, field: message}
+        - text: {value: PutEventSelectors, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1562.008"
+    category: "defense_evasion"
+
+  - name: "aws_s3_exfiltration"
+    description: >-
+      S3 bucket policy changes, public access grants,
+      or bulk object downloads indicating exfiltration.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: PutBucketPolicy, field: message}
+        - text: {value: PutBucketAcl, field: message}
+        - text: {value: PutPublicAccessBlock, field: message}
+        - text: {value: GetObject, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1537"
+      - "T1530"
+    category: "exfiltration"
+
+  - name: "aws_ec2_security_group_change"
+    description: >-
+      EC2 security group ingress rule modifications
+      opening network access.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: AuthorizeSecurityGroupIngress, field: message}
+        - text: {value: RevokeSecurityGroupIngress, field: message}
+        - text: {value: CreateSecurityGroup, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1562.007"
+    category: "cloud_audit"
+
+  - name: "aws_lambda_backdoor"
+    description: >-
+      Lambda function creation or update that may
+      indicate serverless backdoor deployment.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: CreateFunction, field: message}
+        - text: {value: UpdateFunctionCode, field: message}
+        - text: {value: AddPermission, field: message}
+        - text: {value: CreateEventSourceMapping, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1584"
+    category: "persistence"
+
+  - name: "aws_guardduty_suppress"
+    description: >-
+      GuardDuty suppression or detector deletion to
+      hide malicious activity from monitoring.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'aws:cloudtrail:entry'}
+      - or:
+        - text: {value: DeleteDetector, field: message}
+        - text: {value: CreateFilter, field: message}
+        - text: {value: ArchiveFindings, field: message}
+        - text: {value: UpdateIPSet, field: message}
+        - text: {value: DeleteIPSet, field: message}
+    data_types:
+      - "aws:cloudtrail:entry"
+    mitre_techniques:
+      - "T1562.001"
+    category: "defense_evasion"
+
+  # ── Cloud: Azure / Entra ID ────────────────────────
+  - name: "azure_ad_app_consent"
+    description: >-
+      OAuth application consent grants in Entra ID,
+      a common BEC lateral movement vector.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'azure:audit'}
+      - or:
+        - text: {value: Consent to application, field: message}
+        - text: {value: Add app role assignment, field: message}
+        - text: {value: Add OAuth2PermissionGrant, field: message}
+    data_types:
+      - "azure:audit"
+    mitre_techniques:
+      - "T1550.001"
+    category: "cloud_audit"
+
+  - name: "azure_ad_user_compromise"
+    description: >-
+      Entra ID sign-in anomalies: risky sign-ins,
+      MFA bypass, or credential change events.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'azure:audit'}
+      - or:
+        - text: {value: Update user, field: message}
+        - text: {value: Reset password, field: message}
+        - text: {value: Disable Strong Authentication, field: message}
+        - text: {value: Set force change user password, field: message}
+    data_types:
+      - "azure:audit"
+    mitre_techniques:
+      - "T1098"
+      - "T1078.004"
+    category: "credential_access"
+
+  - name: "azure_ad_conditional_access"
+    description: >-
+      Conditional Access policy changes that weaken
+      authentication requirements.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'azure:audit'}
+      - or:
+        - text: {value: Update conditional access policy, field: message}
+        - text: {value: Delete conditional access policy, field: message}
+        - text: {value: Update named location, field: message}
+    data_types:
+      - "azure:audit"
+    mitre_techniques:
+      - "T1556"
+    category: "defense_evasion"
+
+  - name: "azure_subscription_hijack"
+    description: >-
+      Azure subscription or resource group ownership
+      changes indicating account takeover.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'azure:activity'}
+      - or:
+        - text: {value: roleAssignments/write, field: message}
+        - text: {value: elevateAccess, field: message}
+        - text: {value: register/action, field: message}
+    data_types:
+      - "azure:activity"
+    mitre_techniques:
+      - "T1078.004"
+    category: "privilege_escalation"
+
+  # ── Cloud: Microsoft 365 ───────────────────────────
+  - name: "o365_mail_forwarding_rule"
+    description: >-
+      Exchange mail forwarding rules created via
+      Outlook or admin, classic BEC persistence.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'o365:audit'}
+      - or:
+        - text: {value: New-InboxRule, field: message}
+        - text: {value: Set-InboxRule, field: message}
+        - text: {value: Set-Mailbox, field: message}
+        - text: {value: ForwardingSmtpAddress, field: message}
+        - text: {value: RedirectTo, field: message}
+        - text: {value: ForwardTo, field: message}
+    data_types:
+      - "o365:audit"
+    mitre_techniques:
+      - "T1114.003"
+    category: "collection"
+
+  - name: "o365_eDiscovery_abuse"
+    description: >-
+      eDiscovery compliance search creation or export,
+      potentially used for internal reconnaissance
+      or data collection.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'o365:audit'}
+      - or:
+        - text: {value: New-ComplianceSearch, field: message}
+        - text: {value: Start-ComplianceSearch, field: message}
+        - text: {value: New-ComplianceSearchAction, field: message}
+        - text: {value: SearchExportDownloaded, field: message}
+    data_types:
+      - "o365:audit"
+    mitre_techniques:
+      - "T1114"
+    category: "collection"
+
+  - name: "o365_sharepoint_mass_download"
+    description: >-
+      Bulk SharePoint or OneDrive file downloads
+      indicating potential data exfiltration.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'o365:audit'}
+      - or:
+        - text: {value: FileDownloaded, field: message}
+        - text: {value: FileSyncDownloadedFull, field: message}
+        - text: {value: FileAccessedExtended, field: message}
+    data_types:
+      - "o365:audit"
+    mitre_techniques:
+      - "T1530"
+    category: "exfiltration"
+
+  - name: "o365_admin_role_change"
+    description: >-
+      Global admin or Exchange admin role assignments
+      in Microsoft 365.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'o365:audit'}
+      - or:
+        - text: {value: Add member to role, field: message}
+        - text: {value: Add eligible member to role, field: message}
+        - text: {value: Company Administrator, field: message}
+    data_types:
+      - "o365:audit"
+    mitre_techniques:
+      - "T1098.003"
+    category: "privilege_escalation"
+
+  # ── Cloud: GCP ─────────────────────────────────────
+  - name: "gcp_iam_policy_change"
+    description: >-
+      GCP IAM policy bindings added or modified,
+      potentially granting attacker access.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'gcp:audit'}
+      - or:
+        - text: {value: SetIamPolicy, field: message}
+        - text: {value: CreateServiceAccount, field: message}
+        - text: {value: CreateServiceAccountKey, field: message}
+        - text: {value: SignBlob, field: message}
+    data_types:
+      - "gcp:audit"
+    mitre_techniques:
+      - "T1098"
+      - "T1078.004"
+    category: "cloud_audit"
+
+  - name: "gcp_logging_disable"
+    description: >-
+      GCP audit logging sink deletion or modification
+      to evade detection.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'gcp:audit'}
+      - or:
+        - text: {value: DeleteSink, field: message}
+        - text: {value: UpdateSink, field: message}
+        - text: {value: DeleteExclusion, field: message}
+        - text: {value: CreateExclusion, field: message}
+    data_types:
+      - "gcp:audit"
+    mitre_techniques:
+      - "T1562.008"
+    category: "defense_evasion"
+
+  - name: "gcp_compute_abuse"
+    description: >-
+      GCP Compute Engine instance creation or
+      firewall rule changes for resource hijacking
+      or lateral movement.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'gcp:audit'}
+      - or:
+        - text: {value: instances.insert, field: message}
+        - text: {value: instances.setMetadata, field: message}
+        - text: {value: firewalls.insert, field: message}
+        - text: {value: firewalls.patch, field: message}
+    data_types:
+      - "gcp:audit"
+    mitre_techniques:
+      - "T1578"
+    category: "cloud_audit"
+
+  # ── Cloud: Google Workspace ────────────────────────
+  - name: "gws_admin_privilege_grant"
+    description: >-
+      Google Workspace super admin or delegated admin
+      role assignments.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'gws:audit'}
+      - or:
+        - text: {value: ASSIGN_ROLE, field: message}
+        - text: {value: GRANT_ADMIN_PRIVILEGE, field: message}
+        - text: {value: ADD_PRIVILEGE, field: message}
+    data_types:
+      - "gws:audit"
+    mitre_techniques:
+      - "T1098.003"
+    category: "privilege_escalation"
+
+  - name: "gws_drive_sharing_external"
+    description: >-
+      Google Drive documents shared externally or
+      published to the web.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'gws:audit'}
+      - or:
+        - text: {value: change_acl_editors, field: message}
+        - text: {value: change_user_access, field: message}
+        - text: {value: publish_to_web, field: message}
+    data_types:
+      - "gws:audit"
+    mitre_techniques:
+      - "T1567"
+    category: "exfiltration"
+
+  - name: "gws_oauth_token_grant"
+    description: >-
+      Third-party OAuth app authorisation in Google
+      Workspace, potential phishing vector.
+    filter:
+      and:
+      - eq: {field: data_type, value: 'gws:audit'}
+      - or:
+        - text: {value: authorize, field: message}
+        - text: {value: GRANT_ACCESS, field: message}
+        - text: {value: token, field: message}
+        - text: {value: consent, field: message}
+    data_types:
+      - "gws:audit"
+    mitre_techniques:
+      - "T1550.001"
+    category: "credential_access"

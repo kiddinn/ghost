@@ -1,0 +1,204 @@
+# MITRE ATT&CK tactic → forensic artefact map.
+#
+# Maps each tactic ID to its display name, the forensic
+# categories it draws evidence from, the most useful plaso
+# data_type prefixes, and notable Windows event IDs.
+#
+# Used by the ATT&CK-aware decomposer to build a tactic
+# checklist that guides sub-question generation.
+
+tactics:
+  TA0001:
+    name: Initial Access
+    categories:
+    - initial_access
+    artefacts:
+    - Phishing attachments (quarantine, downloads)
+    - Browser download history
+    - Email artefacts (olecf:msg, pst:item)
+    data_types:
+    - macos:quarantine
+    - chrome:downloads
+    - firefox:downloads
+    - olecf:msg
+    - pst:item
+    event_ids: []
+  TA0002:
+    name: Execution
+    categories:
+    - execution
+    artefacts:
+    - Process creation (Sysmon 1, Prefetch)
+    - PowerShell script blocks (4104)
+    - Shell history (bash, zsh)
+    - Auditd EXECVE records
+    data_types:
+    - windows:evtx
+    - windows:prefetch
+    - bash:history
+    - linux:audit
+    event_ids:
+    - 1
+    - 4104
+  TA0003:
+    name: Persistence
+    categories:
+    - persistence
+    artefacts:
+    - Scheduled tasks (4698)
+    - Services installed (7045)
+    - Registry Run keys
+    - Cron jobs, systemd services
+    - LaunchAgents/LaunchDaemons
+    data_types:
+    - windows:evtx
+    - winreg
+    - linux:cron
+    - macos:plist
+    event_ids:
+    - 4698
+    - 7045
+    - 13
+  TA0004:
+    name: Privilege Escalation
+    categories:
+    - privilege_escalation
+    artefacts:
+    - Special logon (4672)
+    - UAC bypass indicators
+    - Sudo invocations
+    - SUID binaries
+    data_types:
+    - windows:evtx
+    - syslog
+    event_ids:
+    - 4672
+  TA0005:
+    name: Defense Evasion
+    categories:
+    - defense_evasion
+    artefacts:
+    - Log cleared (1102, 104)
+    - Timestomping (mtime/ctime mismatch)
+    - File deletion (Sysmon 23/26)
+    - Defender disabled
+    data_types:
+    - windows:evtx
+    - fs:stat
+    event_ids:
+    - 1102
+    - 104
+    - 23
+    - 26
+  TA0006:
+    name: Credential Access
+    categories:
+    - credential_access
+    artefacts:
+    - LSASS access (Sysmon 10)
+    - Kerberoasting (4769 with RC4)
+    - Brute force (4625, auth.log)
+    - SAM/shadow file access
+    data_types:
+    - windows:evtx
+    - syslog
+    event_ids:
+    - 10
+    - 4769
+    - 4625
+  TA0007:
+    name: Discovery
+    categories:
+    - discovery
+    artefacts:
+    - Network/host enumeration commands
+    - AD enumeration tools
+    - Shell history with recon commands
+    data_types:
+    - windows:evtx
+    - bash:history
+    event_ids: []
+  TA0008:
+    name: Lateral Movement
+    categories:
+    - lateral_movement
+    artefacts:
+    - RDP logon type 10 (4624)
+    - PsExec service install (7045)
+    - SSH accepted/failed
+    - Admin share access (5140)
+    - Network logon type 3 (4624)
+    data_types:
+    - windows:evtx
+    - syslog
+    event_ids:
+    - 4624
+    - 5140
+  TA0009:
+    name: Collection
+    categories:
+    - collection
+    artefacts:
+    - Archive creation (rar, zip, tar)
+    - Clipboard access
+    - Email collection
+    data_types:
+    - windows:evtx
+    - bash:history
+    - fs:stat
+    event_ids: []
+  TA0011:
+    name: Command and Control
+    categories:
+    - command_and_control
+    artefacts:
+    - DNS tunneling (long queries)
+    - BITS transfers
+    - Sysmon DNS queries (22)
+    - Unusual outbound connections
+    data_types:
+    - windows:evtx
+    - dns:query
+    - zeek
+    - suricata
+    event_ids:
+    - 22
+    - 59
+    - 60
+    - 61
+  TA0010:
+    name: Exfiltration
+    categories:
+    - exfiltration
+    artefacts:
+    - Data transfer tools (curl, wget, scp)
+    - Large outbound connections
+    - Cloud upload events
+    data_types:
+    - windows:evtx
+    - bash:history
+    - zeek
+    - suricata
+    event_ids: []
+  TA0040:
+    name: Impact
+    categories:
+    - impact
+    artefacts:
+    - Volume Shadow Copy deletion (vssadmin, wmic shadowcopy)
+    - Recovery options disabled (bcdedit)
+    - Mass file rename / extension change
+    - Ransom note creation
+    - Security service stopped (7036, 7040)
+    - Backup catalog deleted (524)
+    - MBR/boot sector modification
+    - Disk wipe / overwrite activity
+    data_types:
+    - windows:evtx
+    - fs:stat
+    - bash:history
+    - linux:audit
+    event_ids:
+    - 524
+    - 7036
+    - 7040

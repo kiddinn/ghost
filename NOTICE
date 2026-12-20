@@ -1,0 +1,19 @@
+Timesketch Investigator
+Copyright 2026 Kiddaland ehf.
+
+This product includes third-party detection content:
+
+* LOLDrivers (https://github.com/magicsword-io/LOLDrivers),
+  licensed under the Apache License 2.0. Converted into
+  ghost_investigator/data/templates.d/loldrivers_templates.yaml
+  by scripts/import_loldrivers.py.
+
+* SigmaHQ detection rules (https://github.com/SigmaHQ/sigma),
+  licensed under the Detection Rule License (DRL) 1.1:
+  https://github.com/SigmaHQ/Detection-Rule-License/blob/main/LICENSE.Detection.Rules.md
+  Converted into
+  ghost_investigator/data/templates.d/sigma_templates.yaml
+  by scripts/import_sigma_rules.py, an independent implementation of
+  the Sigma specification. Each template keeps its rule's author and
+  a link to the rule, and findings produced from a rule's matches
+  credit the rule's author, as DRL 1.1 requires.

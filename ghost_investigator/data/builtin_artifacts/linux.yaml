@@ -1,0 +1,133 @@
+# Built-in linux forensic-memory entries.
+#
+# Each entry is seeded into the SQLite forensic_memories
+# table on first run.  Drop additional analyst-curated
+# entries into data/artifacts.d/*.yaml (same schema)
+# to layer on top of these built-ins.
+#
+# Platform is implicit from this file name.
+
+artifacts:
+- category: execution
+  artifact_name: Linux Bash and Zsh History
+  artifact_type: file_path
+  description: >-
+    ~/.bash_history and ~/.zsh_history record interactive shell commands.
+    Plaso data types: bash:history, zsh:history. Attackers may clear history
+    (history -c), unset HISTFILE, or link to /dev/null.
+  opensearch_query: data_type:bash\:history OR data_type:zsh\:history
+  tags: execution,bash,zsh,history,shell,command,linux
+  confidence: 0.92
+- category: execution
+  artifact_name: Linux Syslog Messages
+  artifact_type: log_source
+  description: >-
+    /var/log/syslog (Debian/Ubuntu) or /var/log/messages (RHEL/CentOS) contains
+    system daemon messages, kernel events, and service start/stop records.
+    Plaso data type: syslog:line.
+  opensearch_query: data_type:syslog\:line
+  tags: execution,syslog,daemon,kernel,service,linux
+  confidence: 0.9
+- category: execution
+  artifact_name: Linux Systemd Journal
+  artifact_type: log_source
+  description: >-
+    systemd journal binary logs accessed via journalctl. Contains structured
+    log entries with unit name, priority, PID, and message. Plaso data type:
+    systemd:journal. Covers service lifecycle, authentication, and kernel
+    messages on systemd-based distros.
+  opensearch_query: data_type:systemd\:journal
+  tags: execution,systemd,journal,journald,service,linux
+  confidence: 0.9
+- category: execution
+  artifact_name: Linux Auditd Audit Log
+  artifact_type: log_source
+  description: >-
+    /var/log/audit/audit.log records syscall events when audit rules are configured.
+    Captures execve (process creation), file access, network connections,
+    and user authentication. Plaso data type: linux:audit_log.
+  opensearch_query: data_type:linux\:audit_log OR data_type:selinux\:line
+  tags: execution,auditd,audit,syscall,execve,linux
+  confidence: 0.93
+- category: credential_access
+  artifact_name: Linux Auth Log PAM Authentication
+  artifact_type: log_source
+  description: >-
+    /var/log/auth.log (Debian) or /var/log/secure (RHEL) records SSH logins,
+    sudo usage, su sessions, and PAM authentication events. Failed SSH attempts
+    include source IP. Frequency analysis detects brute-force attacks.
+  opensearch_query: >-
+    data_type:syslog\:line AND ((body:*sshd* OR message_body:*sshd*) OR (body:*sudo* OR message_body:*sudo*) OR (body:*pam* OR message_body:*pam*) OR
+    (body:*su\:* OR message_body:*su\:*))
+  tags: credential-access,auth,ssh,sudo,pam,brute-force,linux
+  confidence: 0.95
+- category: credential_access
+  artifact_name: Linux Wtmp Btmp Login Records
+  artifact_type: log_source
+  description: >-
+    /var/log/wtmp records successful logins; /var/log/btmp records failed
+    logins. Binary format read by last/lastb commands. Plaso data type: linux:utmp:event.
+    Contains username, terminal, remote host, and login/logout timestamps.
+  opensearch_query: data_type:linux\:utmp\:event
+  tags: credential-access,wtmp,btmp,login,failed,utmp,linux
+  confidence: 0.92
+- category: persistence
+  artifact_name: Linux Cron Jobs
+  artifact_type: file_path
+  description: >-
+    User cron tabs in /var/spool/cron/ or /var/spool/cron/crontabs/. System
+    cron in /etc/crontab, /etc/cron.d/, and /etc/cron.{daily,weekly,monthly}/.
+    Cron execution logged via syslog CRON facility. Unexpected entries indicate
+    persistence.
+  opensearch_query: filename:*cron* OR (data_type:syslog\:line AND (body:*CRON* OR message_body:*CRON*))
+  tags: persistence,cron,crontab,schedule,linux
+  confidence: 0.9
+- category: persistence
+  artifact_name: Linux Systemd Service and Timer Units
+  artifact_type: file_path
+  description: >-
+    Service units in /etc/systemd/system/ and ~/.config/systemd/user/ define
+    services started at boot or on demand. Timer units provide cron-like scheduling.
+    Malicious units in /etc/systemd/system/ achieve root-level boot persistence.
+  opensearch_query: >-
+    filename:*systemd/system/*.service OR filename:*systemd/system/*.timer
+  tags: persistence,systemd,service,timer,unit,boot,linux
+  confidence: 0.88
+- category: persistence
+  artifact_name: Linux SSH Authorized Keys
+  artifact_type: file_path
+  description: >-
+    ~/.ssh/authorized_keys allows passwordless SSH login. Adding a public
+    key achieves persistent remote access as that user. Check modification
+    timestamps and unexpected key entries. ~/.ssh/config may define ProxyJump
+    chains for pivoting.
+  opensearch_query: filename:*authorized_keys OR filename:*/.ssh/config
+  tags: persistence,ssh,authorized-keys,backdoor,key,linux
+  confidence: 0.93
+- category: lateral_movement
+  artifact_name: Linux SSH Login Events
+  artifact_type: log_source
+  description: >-
+    Plaso parses sshd "Accepted" lines into data_type syslog:ssh:login, with
+    fields username, address, port and authentication_method (password,
+    publickey) and the message "Successful login of user: ... from ...". The
+    raw word "Accepted" does not appear in these events. Failed passwords
+    stay data_type syslog:line, reporter sshd, with body "Failed password for
+    <user> from <ip> ..."; they have no address or username field, so match
+    the IP in body. Logins from unusual addresses or at unusual times
+    indicate lateral movement or brute-force success.
+  opensearch_query: >-
+    data_type:"syslog:ssh:login" OR (data_type:"syslog:line" AND reporter:sshd AND body:("Failed password" OR "Invalid user"))
+  tags: lateral-movement,ssh,login,sshd,remote,linux
+  confidence: 0.95
+- category: discovery
+  artifact_name: Linux Package Installation History
+  artifact_type: log_source
+  description: >-
+    dpkg.log (Debian/Ubuntu) and yum.log (RHEL/CentOS) record package installation,
+    removal, and upgrades. Attackers may install tools (nmap, netcat, tcpdump)
+    via the package manager. /var/log/apt/ contains additional apt history.
+  opensearch_query: >-
+    filename:*dpkg.log* OR filename:*yum.log* OR filename:*apt/history*
+  tags: discovery,package,dpkg,apt,yum,install,tool,linux
+  confidence: 0.82

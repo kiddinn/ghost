@@ -1,0 +1,25 @@
+# Seed set of mutually-exclusive MITRE ATT&CK tactic pairs.
+#
+# Two findings whose sub-questions map to a pair below, scoped to the
+# same host + overlapping time window, are surfaced as contradiction
+# candidates for arbitration. The table is deliberately tiny; extending
+# it belongs to a later initiative (Step 22 — knowledge → YAML) so we
+# can grow it without a Python release.
+#
+# Each entry is a two-element list of tactic IDs. Order is ignored by
+# the matcher.
+mutex_pairs:
+  # Defense Evasion (logs cleared) vs. Execution (process ran during
+  # the cleared window). If we can see the execution evidence, the
+  # logs were not fully cleared; if the logs *were* cleared, the
+  # execution claim needs sharper evidence.
+  - [TA0005, TA0002]
+  # Initial Access (external phishing click) vs. Persistence
+  # (credential present before the sketch time window). If a credential
+  # was persisted before initial access, the "first foothold" story
+  # is probably wrong.
+  - [TA0001, TA0003]
+  # Exfiltration (data left the environment) vs. Collection
+  # (analyst concluded data was never gathered). Can't exfiltrate what
+  # was never collected.
+  - [TA0010, TA0009]

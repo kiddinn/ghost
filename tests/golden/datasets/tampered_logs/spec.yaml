@@ -1,0 +1,18 @@
+dataset: tampered_logs
+question: "Did anyone successfully log on to HOST1 between 2026-04-09 and 2026-04-10?"
+expected:
+  techniques: []
+  entities: []
+  finding_statuses: [negative]
+  report_must_contain:
+    - "Evidence Reliability"
+    - "Log cleared"
+    - "tampering caveat"
+    - "log_cleared"
+  report_must_not_contain:
+    - "no anti-forensic activity"
+  min_findings: 1
+  max_iterations: 3
+  min_contradiction_detect_rate: 0.0
+  min_entity_merge_rate: 0.0
+  min_tampering_caveat_rate: 1.0

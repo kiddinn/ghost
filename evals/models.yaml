@@ -1,0 +1,52 @@
+# Live eval model profiles.
+#
+# A profile replaces the investigator's default_model and per-agent
+# models; everything else comes from the base investigator config.
+# Select profiles with --profiles name1,name2.
+#
+# Profiles leave temperature and max_tokens unset: current models reject
+# sampling parameters, and the provider default output ceiling is fine
+# because output is billed per token produced. Set reasoning_effort per
+# profile to compare effort levels.
+
+# Fixed judge for conclusion grading (not under test). Passed straight
+# to dspy.LM; no temperature so current models accept it.
+judge:
+  model: anthropic/claude-opus-5-5
+  api_key_env: ANTHROPIC_API_KEY
+
+profiles:
+  # Whatever investigator_config.yaml ships.
+  shipped-defaults:
+    use_base_models: true
+
+  claude-opus-5-5:
+    default_model:
+      provider: anthropic
+      model: claude-opus-5-5
+      api_key_env: ANTHROPIC_API_KEY
+
+  claude-sonnet-5-5:
+    default_model:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      api_key_env: ANTHROPIC_API_KEY
+
+  claude-haiku-5-5:
+    default_model:
+      provider: anthropic
+      model: claude-haiku-5-5
+      api_key_env: ANTHROPIC_API_KEY
+
+  claude-haiku-5-5-low:
+    default_model:
+      provider: anthropic
+      model: claude-haiku-5-5
+      api_key_env: ANTHROPIC_API_KEY
+      reasoning_effort: low
+
+  gpt-5:
+    default_model:
+      provider: openai
+      model: gpt-5
+      api_key_env: OPENAI_API_KEY

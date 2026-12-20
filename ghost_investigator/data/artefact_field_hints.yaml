@@ -1,0 +1,128 @@
+# Per-artefact-type field hints surfaced to the extraction LLM.
+#
+# Used by ``ghost_investigator.forensic_knowledge.artefact_field_hints``
+# and consumed by ``ExtractFromArtefact`` (the Phase 8 follow-up
+# extraction signature). The hints tell the LLM where specific
+# answers live inside a given artefact kind, so it can author a
+# pattern that targets the right field name rather than guessing.
+#
+# Each profile has:
+#   match_extensions:        list of lowercased filename suffixes
+#                            (including the dot). At least one must
+#                            match the artefact path.
+#   match_first_bytes_hex:   hex-encoded byte prefix the artefact's
+#                            first bytes (after whitespace strip)
+#                            must start with. Optional; if set,
+#                            this is a stronger signal than extension.
+#   match_first_line_regex:  POSIX regex applied to the first
+#                            non-empty line of the artefact. Optional.
+#                            Matching ANY of the three conditions
+#                            counts as a match for the profile.
+#   hints:                   list of one-line guidance strings. Each
+#                            line is concatenated into the LLM input
+#                            as "- <hint>\n".
+#
+# Add new profiles by appending to this file. The forensic_knowledge
+# loader is data-driven -- no Python edits needed.
+
+email:
+  description: RFC 822 email (.eml / .mbox / .msg-as-text)
+  match_extensions: ['.eml', '.mbox', '.email']
+  match_first_line_regex: '^(Delivered-To|Received|Return-Path|Message-ID|From|To|Date):'
+  hints:
+    - 'Timezone offsets are on the Date: and Received: headers (e.g. "-0800 (PST)"); To:/From:/Delivered-To: carry addresses only and have no timestamps.'
+    - 'Sender envelope address: ^From:. Recipient envelope address: ^To: or ^Delivered-To:.'
+    - 'Message identifier: ^Message-ID:. Subject: ^Subject:.'
+    - 'Routing chain: ^Received: (multiple, ordered most-recent-first; the bottom-most is closest to the sender).'
+
+pe_binary:
+  description: Windows PE executable / DLL / driver
+  match_extensions: ['.exe', '.dll', '.sys', '.scr', '.cpl', '.ocx']
+  match_first_bytes_hex: '4d5a'  # MZ header
+  hints:
+    - 'Code signer: worker=pe, pattern="authenticode_signer" (returns X.509 subject RDNs like "CN=Vendor, O=Org").'
+    - 'Version metadata: worker=pe, pattern="version_info.FileDescription" / "version_info.OriginalFilename" / "version_info.CompanyName" / "version_info.ProductName" / "version_info.FileVersion".'
+    - 'Compile timestamp: worker=pe, pattern="timestamp" (ISO 8601 UTC from FILE_HEADER.TimeDateStamp).'
+    - 'Imports table: worker=pe, pattern="imports" (DLL!Symbol lines).'
+    - 'Sections: worker=pe, pattern="sections" (name + vsize + rsize + entropy).'
+    - 'Embedded PDB filename: worker=pe, pattern="pdb_path".'
+    - 'Fallback for unanchored substring lookups against the bytes (e.g. an embedded URL or command line): worker=strings.'
+
+elf_binary:
+  description: Linux / Unix ELF executable / shared object
+  match_extensions: ['.so', '.bin']
+  match_first_bytes_hex: '7f454c46'  # \x7fELF
+  hints:
+    - 'Build-id: search for "GNU" near the start; ABI tag follows.'
+    - 'rpath / runpath: "/lib/" / "/usr/lib/" prefixed strings near the dynamic section.'
+    - 'Imported symbols: ASCII function names in the .dynstr section.'
+
+macho_binary:
+  description: macOS Mach-O executable / dylib
+  match_extensions: ['.dylib']
+  match_first_bytes_hex: 'feedface'  # 32-bit BE
+  hints:
+    - 'Code signing identifier: appears near the end of the binary; use worker=strings, pattern="Apple Development".'
+    - 'Linked frameworks: "/System/Library/Frameworks/" prefixed strings.'
+    - 'rpath entries: "@rpath/" prefixed strings.'
+
+json_document:
+  description: Generic JSON document
+  match_extensions: ['.json', '.ndjson']
+  match_first_bytes_hex: '7b'  # '{'
+  hints:
+    - 'For structured logs, common answer fields are dotted paths like "timestamp", "event.id", "user.name", "source.ip".'
+    - 'JSON arrays: use [N] index syntax, e.g. "events[0].timestamp" for the first event.'
+    - 'Nested filter-style lookups (e.g. "where user.name == alice") are NOT supported -- use grep on the raw bytes for predicates.'
+
+# NOTE: plist_apple intentionally appears BEFORE xml_document so a
+# .plist file with XML content is matched by the more-specific
+# plist profile (with plist-specific hints) rather than the generic
+# xml_document profile. Profile-matching iterates in YAML order.
+
+plist_apple:
+  description: Apple property list (XML or binary)
+  match_extensions: ['.plist']
+  match_first_bytes_hex: '3c3f786d6c'  # '<?xml' (XML form)
+  match_first_bytes_hex_alt:
+    - '6270 6c69 7374 3030'  # 'bplist00' (binary form, default since macOS 10.4)
+  hints:
+    - 'For BINARY plists (magic "bplist00"): worker=plist_binary, pattern=dotted-path like "CFBundleIdentifier" or "ProgramArguments[0]". Same path syntax as the json plugin.'
+    - 'For XML plists (magic "<?xml"): worker=xml, pattern is XPath. CFBundle metadata: "//key[.=''CFBundleIdentifier'']/following-sibling::string". stdlib XPath subset.'
+    - 'Plist keys appear as "<key>NAME</key>" followed by a value tag in the XML form; binary plists are not human-readable -- always use plist_binary.'
+    - 'Common keys: CFBundleIdentifier, CFBundleName, CFBundleVersion, CFBundleExecutable. Launch items: Label, ProgramArguments, RunAtLoad. Path injection: LSEnvironment.PATH.'
+
+xml_document:
+  description: Generic XML / HTML / SOAP
+  match_extensions: ['.xml', '.html', '.xhtml', '.svg', '.rss']
+  match_first_bytes_hex: '3c'  # '<'
+  hints:
+    - 'Worker: worker=xml, pattern=XPath. Element text: "//element_name". Attribute value: "//element/@attr".'
+    - 'Indexed access: "/root/item[1]" (1-based, not 0-based).'
+    - 'Stdlib ElementTree subset only -- "[@attr=value]" predicates are NOT supported. Use worker=grep on the raw bytes for those.'
+
+windows_evtx:
+  description: Windows Event Log (.evtx)
+  match_extensions: ['.evtx']
+  match_first_bytes_hex: '456c6646696c6500'  # ElfFile\x00
+  hints:
+    - 'Worker: worker=evtx, pattern selector like "EventID=4624" or "Channel=Security:EventID=4624". Multiple Key=Value pairs separated by ":" AND together.'
+    - 'Logon events: EventID=4624 (success) / 4625 (fail) / 4634 (logoff). Channel=Security.'
+    - 'Process creation: EventID=4688 (Channel=Security) or EventID=1 (Provider=Microsoft-Windows-Sysmon).'
+    - 'Service install: EventID=7045. Channel=System.'
+    - 'Account changes: EventID=4720/4722/4738. Channel=Security.'
+    - 'Powershell script-block logging: EventID=4104. Channel=Microsoft-Windows-PowerShell/Operational.'
+
+prefetch:
+  description: Windows Prefetch (.pf)
+  match_extensions: ['.pf']
+  hints:
+    - 'Prefetch is binary; use worker=strings for the executable name and referenced DLL paths (look for ".exe" and "\\\\Windows\\\\" substrings).'
+
+registry_hive:
+  description: Windows Registry hive (NTUSER.DAT, SYSTEM, SOFTWARE, etc.)
+  match_extensions: ['.dat', '.hive']
+  match_first_bytes_hex: '72656766'  # 'regf'
+  hints:
+    - 'Hives are binary; strings extraction surfaces ROT-13 / UTF-16 obfuscated values poorly. Prefer specialised parsers; for plain ASCII values, use worker=strings.'
+    - 'Run keys (autostarts): "\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run" prefixed strings.'

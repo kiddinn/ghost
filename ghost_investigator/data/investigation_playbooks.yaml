@@ -1,0 +1,361 @@
+# Investigation playbooks for common incident types.
+#
+# Each playbook defines a structured checklist of
+# investigative steps for a specific incident category.
+# The InvestigationTypeClassifier matches the user's
+# question to a playbook, which is then injected into
+# DecomposeQuestion to guide sub-question generation.
+
+playbooks:
+  - name: "ransomware"
+    description: >-
+      Ransomware incident: encryption activity,
+      ransom notes, backup destruction, and initial
+      access vector identification.
+    keywords:
+      - "ransomware"
+      - "encrypted"
+      - "ransom"
+      - "decrypt"
+      - "crypto"
+      - "locked files"
+    tactics:
+      - "TA0001"
+      - "TA0002"
+      - "TA0003"
+      - "TA0005"
+      - "TA0040"
+    checklist:
+      - step: "Identify encryption activity"
+        description: >-
+          Search for mass file rename/extension
+          changes, high file I/O from a single
+          process, and ransomware note creation.
+        priority: 1
+
+      - step: "Determine initial access vector"
+        description: >-
+          Check email attachments, browser downloads,
+          RDP brute force, VPN logs, and exploit
+          evidence for the entry point.
+        priority: 1
+
+      - step: "Map lateral movement path"
+        description: >-
+          Trace RDP, PsExec, WMI, SMB, and admin
+          share connections between hosts to
+          reconstruct the attacker's movement.
+        priority: 2
+
+      - step: "Check backup destruction"
+        description: >-
+          Look for VSS deletion, backup catalog
+          removal, bcdedit recovery disable, and
+          security service stoppage.
+        priority: 2
+
+      - step: "Identify persistence mechanisms"
+        description: >-
+          Check for scheduled tasks, services, Run
+          keys, and other persistence that may allow
+          re-infection after remediation.
+        priority: 3
+
+      - step: "Assess data exfiltration"
+        description: >-
+          Check for large data transfers, cloud
+          upload activity, or staging before
+          encryption (double extortion).
+        priority: 3
+
+  - name: "business_email_compromise"
+    description: >-
+      BEC / email account takeover: mailbox access,
+      forwarding rules, OAuth consent, and financial
+      fraud indicators.
+    keywords:
+      - "bec"
+      - "email compromise"
+      - "phishing"
+      - "mailbox"
+      - "forwarding"
+      - "invoice"
+      - "wire transfer"
+      - "email account"
+    tactics:
+      - "TA0001"
+      - "TA0006"
+      - "TA0009"
+      - "TA0010"
+    checklist:
+      - step: "Identify compromised account"
+        description: >-
+          Check sign-in logs for impossible travel,
+          suspicious IP addresses, MFA bypass, and
+          credential change events.
+        priority: 1
+
+      - step: "Check mail forwarding rules"
+        description: >-
+          Search for inbox rules forwarding or
+          redirecting email, especially to external
+          addresses.
+        priority: 1
+
+      - step: "Detect OAuth app consent"
+        description: >-
+          Look for third-party app authorisations
+          that grant mail.read or full mailbox access.
+        priority: 2
+
+      - step: "Assess mailbox access scope"
+        description: >-
+          Determine which emails were read, forwarded,
+          or downloaded. Check eDiscovery searches.
+        priority: 2
+
+      - step: "Check for secondary persistence"
+        description: >-
+          Look for new MFA methods added, password
+          changes, or admin role assignments.
+        priority: 3
+
+      - step: "Identify affected recipients"
+        description: >-
+          Search for phishing emails sent FROM the
+          compromised account to internal or external
+          recipients.
+        priority: 3
+
+  - name: "web_application_compromise"
+    description: >-
+      Web application attack: exploitation, webshell
+      deployment, database access, and data theft.
+    keywords:
+      - "web"
+      - "webshell"
+      - "exploit"
+      - "injection"
+      - "sql injection"
+      - "rce"
+      - "remote code execution"
+      - "web server"
+      - "apache"
+      - "nginx"
+      - "iis"
+    tactics:
+      - "TA0001"
+      - "TA0002"
+      - "TA0003"
+      - "TA0009"
+    checklist:
+      - step: "Identify exploitation evidence"
+        description: >-
+          Search web server access logs for attack
+          signatures: SQLi, path traversal, command
+          injection, and known CVE exploit patterns.
+        priority: 1
+
+      - step: "Detect webshell deployment"
+        description: >-
+          Look for new or modified files in web roots
+          (asp, aspx, jsp, php) and unusual process
+          spawning from web server processes.
+        priority: 1
+
+      - step: "Check post-exploitation commands"
+        description: >-
+          Search for commands executed by the web
+          server user: whoami, net user, ifconfig,
+          cat /etc/passwd, reverse shells.
+        priority: 2
+
+      - step: "Assess database access"
+        description: >-
+          Check for bulk database queries, export
+          operations, or credential extraction from
+          database tables.
+        priority: 2
+
+      - step: "Map network pivoting"
+        description: >-
+          Check for connections from the web server
+          to internal hosts not in normal traffic
+          patterns.
+        priority: 3
+
+  - name: "insider_threat"
+    description: >-
+      Insider threat: data theft, policy violations,
+      privilege abuse, and sabotage by authorised
+      users.
+    keywords:
+      - "insider"
+      - "employee"
+      - "data theft"
+      - "policy violation"
+      - "unauthorised access"
+      - "sabotage"
+      - "disgruntled"
+      - "terminated"
+    tactics:
+      - "TA0009"
+      - "TA0010"
+      - "TA0040"
+    checklist:
+      - step: "Profile user activity timeline"
+        description: >-
+          Build a chronological activity timeline
+          for the subject user across all available
+          data sources: logon times, systems accessed,
+          applications used.
+        priority: 1
+
+      - step: "Detect data staging and exfiltration"
+        description: >-
+          Search for USB device connections, cloud
+          uploads, email attachments with large files,
+          archive creation (zip, rar, 7z), and print
+          activity.
+        priority: 1
+
+      - step: "Check privileged operations"
+        description: >-
+          Look for access to systems, shares, or
+          data outside the user's normal scope.
+          Check for privilege escalation attempts.
+        priority: 2
+
+      - step: "Identify policy circumvention"
+        description: >-
+          Search for VPN usage, proxy bypass, DLP
+          evasion, and use of personal cloud services.
+        priority: 2
+
+      - step: "Assess damage scope"
+        description: >-
+          Determine what data was accessed, modified,
+          or deleted. Check for database dumps, source
+          code access, or customer data downloads.
+        priority: 3
+
+  - name: "credential_compromise"
+    description: >-
+      Credential theft and abuse: credential dumping,
+      password spraying, Kerberos attacks, and
+      compromised account usage.
+    keywords:
+      - "credential"
+      - "password"
+      - "mimikatz"
+      - "kerberos"
+      - "brute force"
+      - "password spray"
+      - "pass the hash"
+      - "golden ticket"
+      - "lsass"
+      - "ntds"
+    tactics:
+      - "TA0006"
+      - "TA0008"
+    checklist:
+      - step: "Detect credential dumping tools"
+        description: >-
+          Search for mimikatz, lsass access, ntds.dit
+          copies, secretsdump, procdump targeting
+          lsass, and similar credential harvesting.
+        priority: 1
+
+      - step: "Check for password spray/brute force"
+        description: >-
+          Look for high-volume failed authentication
+          from a single source or distributed failures
+          for a single account across sources.
+        priority: 1
+
+      - step: "Identify Kerberos attacks"
+        description: >-
+          Search for Kerberoasting (TGS requests for
+          SPNs), AS-REP roasting, Golden/Silver Ticket
+          indicators, and anomalous ticket lifetime.
+        priority: 2
+
+      - step: "Trace compromised credential usage"
+        description: >-
+          Once compromised accounts are identified,
+          trace all authentications from unusual
+          sources, times, or to unexpected services.
+        priority: 2
+
+      - step: "Assess lateral movement scope"
+        description: >-
+          Map all hosts and services accessed using
+          the compromised credentials. Check for
+          privilege escalation on target systems.
+        priority: 3
+
+  - name: "malware_infection"
+    description: >-
+      Malware infection: initial delivery, execution,
+      persistence, C2 communication, and scope
+      assessment.
+    keywords:
+      - "malware"
+      - "virus"
+      - "trojan"
+      - "backdoor"
+      - "beacon"
+      - "cobalt strike"
+      - "c2"
+      - "command and control"
+      - "infection"
+      - "implant"
+      - "rat"
+    tactics:
+      - "TA0001"
+      - "TA0002"
+      - "TA0003"
+      - "TA0011"
+    checklist:
+      - step: "Identify malware delivery"
+        description: >-
+          Check email attachments, browser downloads,
+          USB device connections, and exploit chains
+          for the initial delivery mechanism.
+        priority: 1
+
+      - step: "Detect execution indicators"
+        description: >-
+          Search for suspicious process creation,
+          PowerShell encoded commands, script engine
+          invocations, and child process chains.
+        priority: 1
+
+      - step: "Map persistence mechanisms"
+        description: >-
+          Check scheduled tasks, services, Run keys,
+          startup folder items, WMI subscriptions,
+          and DLL hijacking opportunities.
+        priority: 2
+
+      - step: "Identify C2 communication"
+        description: >-
+          Search for beaconing patterns, DNS tunneling,
+          connections to known-bad IPs/domains, and
+          unusual protocol usage on standard ports.
+        priority: 2
+
+      - step: "Determine infection scope"
+        description: >-
+          Check for lateral movement from the initial
+          host. Search for the same malware indicators
+          (hashes, filenames, C2 domains) across all
+          available data sources.
+        priority: 3
+
+      - step: "Collect IOCs for containment"
+        description: >-
+          Extract hashes, IP addresses, domain names,
+          file paths, and registry keys associated
+          with the malware for blocking and hunting.
+        priority: 3

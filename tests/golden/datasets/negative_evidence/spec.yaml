@@ -1,0 +1,13 @@
+dataset: negative_evidence
+question: "Did user alice download files from suspicious URLs via browser on 2026-04-10?"
+expected:
+  techniques: []
+  entities: [alice]
+  finding_statuses: [insufficient_data]
+  report_must_contain:
+    - "chrome:history"
+    - "collection gap"
+  report_must_not_contain:
+    - "alice logged on"
+  min_findings: 1
+  max_iterations: 2

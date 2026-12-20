@@ -1,0 +1,189 @@
+# Timesketch Investigator Configuration
+#
+# This file configures the multi-agent AI investigation system.
+# Copy and modify this file; point to it via the INVESTIGATOR_CONFIG
+# environment variable or the --config CLI flag.
+#
+# Supported providers:
+#   anthropic         - Anthropic API (claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5)
+#   openai            - OpenAI API (gpt-5, gpt-5-mini, etc.)
+#   google            - Google AI (gemini-2.5-flash, etc.)
+#   ollama            - Local Ollama server (llama3.2, qwen3, etc.)
+#   openai_compatible - Any OpenAI-compatible endpoint (proxy, LM Studio, vLLM, etc.)
+#
+# Model keys:
+#   provider, model, api_key_env, api_base - where to send requests.
+#   reasoning_effort - none/minimal/low/medium/high/xhigh/max. Leave unset
+#       to use the model's default. Reasoning models think natively; the
+#       investigator only adds a chain-of-thought field for older models.
+#   temperature, max_tokens - optional; leave unset for current models.
+#       Models that reject sampling parameters (Claude 5.x, GPT-5, o-series)
+#       ignore temperature with a warning.
+#   cache - DSPy's on-disk response cache (default false).
+
+
+# Default model used by all agents unless overridden in the agents section below.
+default_model:
+  provider: anthropic
+  model: claude-haiku-5-5
+  api_key_env: ANTHROPIC_API_KEY   # Name of the environment variable holding the API key
+  # reasoning_effort: low          # Cheaper; did no worse than the default in the baseline eval
+  # Uncomment to use a proxy or compatible endpoint:
+  # api_base: https://your-proxy.example.com/v1
+  # Models tried in order when this one's provider fails (bad key, no
+  # credit, rate limits, outages). Any agent's model can list them.
+  # fallback_models:
+  #   - provider: openai
+  #     model: <model-name>
+  #     api_key_env: OPENAI_API_KEY
+
+
+# Per-agent model overrides.
+# Remove an entry entirely to fall back to default_model for that agent.
+# The agents that plan, craft queries and write the report benefit most
+# from a stronger model.
+agents:
+  investigator:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+
+  query_expert:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+
+  reporter:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+
+
+# Wire-level LLM response cache.
+# Caches dspy.Prediction results keyed by signature + inputs + LM fingerprint.
+# Schema changes invalidate keys automatically (the schema is part of the inputs).
+# Modes: off (default, no cache), read (read-only hits), readwrite (read + write).
+# Useful for retry-heavy investigations, checkpoint resume, and CI replays.
+# cache:
+#   mode: readwrite
+#   ttl_seconds: 604800   # 7 days
+#   db_path: /var/lib/ghost/case42/llm_cache.db   # overrides $LLM_CACHE_DB
+
+
+# Persistent storage path overrides.
+# Each entry is optional; precedence is config > env > platform default.
+# Useful for per-case isolation, service-mode tenants, or pinning test runs
+# to a scratch directory.
+# persistence:
+#   memory_db_path: /var/lib/ghost/case42/memory.db          # overrides $FORENSIC_MEMORY_DB
+#   sketch_context_db_path: /var/lib/ghost/case42/sketches/  # overrides $SKETCH_CONTEXT_DB_DIR
+#   session_cache_path: /var/lib/ghost/case42/cache/         # parent for session_TIMESTAMP_SKETCHID/
+
+
+# Investigation behaviour settings.
+investigation:
+  max_iterations: 8           # Maximum investigation loop iterations before stopping
+  max_total_queries: 80       # Hard cap on queries across the whole investigation
+  max_total_tokens: 0         # LLM token cap (input + output); 0 = off. Stops and reports when hit
+  max_cost_usd: 0             # Estimated LLM cost cap in USD; 0 = off
+  max_tagged_events_per_query: 20  # Larger result sets get a view, no tags
+  sample_size: 10             # Number of representative events to include in LLM context
+  max_sub_questions: 6        # Maximum sub-questions generated per decomposition pass
+  max_followup_questions: 3   # Maximum follow-up questions generated per iteration
+  completeness_confidence_threshold: 0.7  # Auto-complete when all findings exceed this
+  min_evidence_length_for_context: 80     # Min evidence chars before sketch context learning fires
+  schema_top_values: 10       # Top N distinct values to sample per field during discovery
+  schema_max_fields: 50       # Maximum number of fields to include in schema summary
+  worker_max_turns: 12        # Agentic worker: tool-call turns per sub-question
+  worker_max_queries: 10      # Agentic worker: searches/aggregations per sub-question
+  worker_max_tokens: 150000   # Agentic worker: LLM tokens per sub-question
+  worker_rows_per_search: 15  # Agentic worker: events shown per search result
+
+
+# Verifier agent and remediation loop. Runs after the investigation
+# completes, before the reporter compiles. Per-finding judgement on
+# whether claims are grounded in cited evidence; non-grounded
+# findings can trigger up to max_remediation_rounds reruns before
+# the orchestrator demotes them to the inconclusive tier and
+# annotates the report.
+verifier:
+  enabled: true                # Set false to skip verification entirely
+  max_remediation_rounds: 1    # 0 disables remediation, hard cap is 2
+  hitl_on_failure: true        # Consult analyst when budget is exhausted (no-op without --hitl)
+
+
+# ---------------------------------------------------------------------------
+# OpenRelik integration (Steps 10b/10c/11)
+# ---------------------------------------------------------------------------
+# Off by default. Enable here OR pass --enable-openrelik on the CLI.
+# Requires the openrelik Go CLI binary to be installed and authenticated
+# against a server (`openrelik auth login`).
+#
+# When enabled the investigation can: (a) propose missing data the
+# investigator should gather (HITL gate #5), (b) request file content
+# for findings that cite a path, and (c) queue expensive analyses
+# (capa, decompilers) for analyst review at the iteration boundary
+# (HITL gate #5a).
+#
+# openrelik:
+#   enabled: false                       # Master on/off
+#   cli_path: /opt/homebrew/bin/openrelik  # Override binary location
+#   server_url: null                     # Pin to a specific server (else use active)
+#   api_token_env_var: null              # Forward this env var to the CLI subprocess
+#   max_polls: 3                         # 10b poll-budget ceiling per job
+#   poll_interval_s: 60                  # Seconds between polls
+#   max_gather_minutes: 15               # Absolute timeout per synchronous worker call
+#   inline_timeout_s: 60                 # 10c cheap/medium inline-dispatch timeout
+#   gate_inline: false                   # Set true to HITL every cheap inline call
+#   deferred_final_pass_timeout_s: 300   # 10c HITL #5a default-cancel timeout at iteration cap
+
+
+# ---------------------------------------------------------------------------
+# Example: all agents use a local Ollama model
+# ---------------------------------------------------------------------------
+# default_model:
+#   provider: ollama
+#   model: qwen3
+#   api_base: http://localhost:11434
+
+# ---------------------------------------------------------------------------
+# Example: OpenAI
+# ---------------------------------------------------------------------------
+# default_model:
+#   provider: openai
+#   model: gpt-5-mini
+#   api_key_env: OPENAI_API_KEY
+#   reasoning_effort: low
+#
+# agents:
+#   investigator:
+#     provider: openai
+#     model: gpt-5
+#     api_key_env: OPENAI_API_KEY
+
+# ---------------------------------------------------------------------------
+# Example: corporate proxy (OpenAI-compatible wrapper)
+# ---------------------------------------------------------------------------
+# default_model:
+#   provider: openai_compatible
+#   model: claude-sonnet-5-5
+#   api_base: https://proxy.corp.example.com/v1
+#   api_key_env: CORP_PROXY_API_KEY
+
+# ---------------------------------------------------------------------------
+# Example: Google Gemini for reasoning-heavy agents, Ollama for cheap tasks
+# ---------------------------------------------------------------------------
+# default_model:
+#   provider: ollama
+#   model: qwen3
+#   api_base: http://localhost:11434
+#
+# agents:
+#   investigator:
+#     provider: google
+#     model: gemini-2.5-flash
+#     api_key_env: GOOGLE_API_KEY
+#   reporter:
+#     provider: google
+#     model: gemini-2.5-flash
+#     api_key_env: GOOGLE_API_KEY

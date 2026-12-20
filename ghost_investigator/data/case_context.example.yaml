@@ -1,0 +1,56 @@
+# ─────────────────────────────────────────────────────────────
+# Case context — the analyst tasking for an investigation.
+#
+# Pass with:  ghost --sketch-id N --case-context THIS.yaml
+#
+# Everything here is OPTIONAL. In an interactive session
+# (ghost with no --question), anything you leave out is
+# asked at the start; in a non-interactive run, omitted fields are
+# simply not used. Fill in what you know — investigators rarely
+# have all of it on day one.
+#
+# Copy this file, edit it, and point --case-context at your copy.
+# ─────────────────────────────────────────────────────────────
+
+# WHY are we here? The alert/tip/report that started the case,
+# plus your working theory. Free text. Feeds decomposition and
+# playbook selection — write it like a one-paragraph hand-off.
+incident_summary: >
+  EDR alerted on the service account 'svc-backup' launching
+  powershell.exe on the domain controller DC01 at ~14:05 UTC.
+  Working theory: credential abuse of a service account leading
+  to lateral movement toward the DC.
+
+# WHEN is relevant? Known-relevant time window(s). 'end' is
+# optional (omit for a point in time); 'label' is optional. The
+# first fully-bounded window biases queries toward that period.
+time_anchors:
+  - start: 2026-05-30T14:00:00Z
+    end:   2026-05-30T18:00:00Z
+    label: edr_alert_window
+
+# WHAT do you already have? Known indicators. Each needs a 'type'
+# and a 'value'; 'note' is optional. These seed the investigation
+# so pivots fire from the first iteration.
+#
+# type must be one of:
+#   process | tool | ip_address | domain | hash | filename
+#   | account | host
+# Friendly spellings are accepted and normalised, e.g.
+#   ip/ipaddress      -> ip_address
+#   user/username     -> account
+#   hostname/computer -> host
+#   sha256/sha1/md5   -> hash
+#   file/filepath     -> filename
+iocs:
+  - type: account
+    value: svc-backup
+    note: service account seen launching powershell
+  - type: host
+    value: DC01
+  - type: process
+    value: powershell.exe
+  # - type: hash
+  #   value: 090d409f86430e078694e621ad0bd5e458d32aa727f0eb99bda3961577df8d49
+  # - type: ip
+  #   value: 10.0.0.5
