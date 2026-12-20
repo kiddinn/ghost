@@ -19,9 +19,8 @@ import pytest
 import yaml
 
 from evals.engine import backend as memory_backend
-from evals.engine import lucene
 from ghost_investigator.backends import filters
-from ghost_investigator.backends.opensearch import compile_lucene
+from ghost_investigator.backends.timesketch import dialect
 
 _DATA = (pathlib.Path(__file__).resolve().parent.parent
          / 'ghost_investigator' / 'data')
@@ -42,7 +41,8 @@ def test_filters_compile_in_both_dialects(path):
     assert with_filter
     for template in with_filter:
         expr = filters.from_dict(template['filter'])
-        lucene.compile_query_string(compile_lucene(expr))
+        assert dialect.validate(dialect.compile_tsq(expr)) == [], template[
+            'name']
         assert other.parse(other.compile(expr)) == expr
 
 

@@ -52,8 +52,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # pylint: disable=wrong-import-position
 from ghost_investigator.backends import filters  # noqa: E402
-from ghost_investigator.backends.opensearch import (  # noqa: E402
-    compile_lucene,
+from ghost_investigator.backends.timesketch.dialect import (  # noqa: E402
+    compile_tsq,
 )
 
 
@@ -162,10 +162,10 @@ def _build_query(
     if not parts:
         return None
     expr = filters.either(*parts)
-    if len(compile_lucene(expr)) > _MAX_QUERY_LEN:
+    if len(compile_tsq(expr)) > _MAX_QUERY_LEN:
         # Drop the (longer, noisier) hash clause first.
         expr = parts[0]
-    return expr if len(compile_lucene(expr)) <= _MAX_QUERY_LEN else None
+    return expr if len(compile_tsq(expr)) <= _MAX_QUERY_LEN else None
 
 
 def _command_description(commands) -> str:

@@ -14,7 +14,8 @@
 """Check Ghost's TSQ against upstream's parser and compiler.
 
 Covers compiled filters, backend pipe stages, the prompt reference,
-Lucene translations, repaired LLM output and the whole knowledge base.
+Lucene translations, repaired LLM output, the whole knowledge base and
+every shipped filter template.
 
 Opt-in, because it needs a Timesketch checkout and a Python >= 3.14
 environment with the server's dependencies (pydantic,
@@ -31,9 +32,12 @@ import subprocess
 
 import pytest
 
+from ghost_investigator.backends import filters
+from ghost_investigator.backends.timesketch import dialect
 from ghost_investigator.backends.timesketch import reference
 
 from tests import test_from_lucene
+from tests import test_template_filters
 from tests import test_tsq_dialect
 from tests import test_tsq_hygiene
 
@@ -106,12 +110,26 @@ def _reference_examples():
     return examples
 
 
+def _filter_templates():
+    """Every shipped ``filter:`` template, compiled to TSQ."""
+    out = []
+    # pylint: disable-next=protected-access
+    for path in test_template_filters._FILES:
+        # pylint: disable-next=protected-access
+        for template in test_template_filters._templates(path):
+            if template.get('filter'):
+                out.append(dialect.compile_tsq(
+                    filters.from_dict(template['filter'])))
+    return out
+
+
 def test_ghost_tsq_parses_upstream():
     queries = [q for _, q in test_tsq_dialect.COMPILED]
     queries += BACKEND_QUERIES + _reference_examples()
     queries += [q for _, q in test_from_lucene.TRANSLATIONS]
     queries += [q for _, q in test_tsq_hygiene.SANITIZED]
     queries += [q for _, q in test_from_lucene._data_queries() if q.strip()]
+    queries += _filter_templates()
     queries = list(dict.fromkeys(queries))
     env = dict(os.environ, TIMESKETCH_SERVER_SETTINGS=os.path.join(
         SERVER, 'settings_example.toml'))

@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Where an eval run's events live, per search backend.
+"""Where an eval run's events live.
 
 A target pairs the object handed to the investigator with the event
 store the metrics read afterwards (``events`` with their ``tag``
@@ -27,8 +27,8 @@ import contextlib
 import dataclasses
 from typing import Any, Protocol
 
-from evals.engine.sketch import InMemorySketch
-from evals.engine.sketch import patch_timesketch_api
+from evals.engine import server as fake_server
+from ghost_investigator.backends.timesketch import sketch as ts_sketch
 
 
 class EventStore(Protocol):
@@ -54,18 +54,41 @@ class Target:
     activate: collections.abc.Callable[[], contextlib.AbstractContextManager]
 
 
-def opensearch_target(events: list[dict]) -> Target:
-    """The OpenSearch fake: real ``backends/opensearch`` code over
-    ``InMemorySketch`` via a patched ``timesketch_api_client``."""
-    sketch = InMemorySketch(events)
-    return Target(
-        sketch=sketch, store=sketch,
-        activate=lambda: patch_timesketch_api(sketch),
-    )
+class ServerStore:
+    """``EventStore`` view of a fake Timesketch server."""
+
+    def __init__(self, server: fake_server.FakeServer):
+        self._server = server
+
+    @property
+    def events(self) -> list[dict]:
+        """Events as ``{'_id', 'tag': [...]}`` dicts."""
+        return [
+            {'_id': e['event_id'],
+             'tag': [t['tag'] for t in self._server.tags.get(
+                 (e['timeline_id'], e['event_id']), [])]}
+            for e in self._server.events
+        ]
+
+    @property
+    def query_log(self) -> list:
+        return self._server.query_log
+
+
+def timesketch_target(events: list[dict]) -> Target:
+    """The rewritten Timesketch: the real ``backends/timesketch`` code
+    over a fake REST server that evaluates TSQ in memory."""
+    server = fake_server.FakeServer(
+        fake_server.from_fixture(events), evaluate=True)
+    sketch = ts_sketch.connect(
+        fake_server.SKETCH, 'https://ts.eval.invalid', fake_server.API_KEY,
+        session=server.session)
+    return Target(sketch=sketch, store=ServerStore(server),
+                  activate=contextlib.nullcontext)
 
 
 TARGETS: dict[str, collections.abc.Callable[[list[dict]], Target]] = {
-    'opensearch': opensearch_target,
+    'timesketch': timesketch_target,
 }
 
 

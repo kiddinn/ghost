@@ -55,8 +55,8 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # pylint: disable=wrong-import-position
 from ghost_investigator.backends import filters  # noqa: E402
-from ghost_investigator.backends.opensearch import (  # noqa: E402
-    compile_lucene,
+from ghost_investigator.backends.timesketch.dialect import (  # noqa: E402
+    compile_tsq,
 )
 
 _DRL_URL = (
@@ -395,7 +395,7 @@ def convert_rule(
         expr = filters.all_of(
             filters.any_of('event_identifier', list(implied_ids)), expr)
     expr = filters.all_of(filters.eq('data_type', data_type), expr)
-    if len(compile_lucene(expr)) > _MAX_QUERY_LEN:
+    if len(compile_tsq(expr)) > _MAX_QUERY_LEN:
         return None
     if noise is not None and _fires_on_noise(expr, noise):
         return None
@@ -443,10 +443,7 @@ def _noise_events() -> list[dict]:
 
 
 def _fires_on_noise(expr: filters.FilterExpr, noise: list[dict]) -> bool:
-    # pylint: disable-next=import-outside-toplevel
-    from evals.engine import lucene
-    predicate = lucene.compile_query_string(compile_lucene(expr))
-    return any(predicate(event) for event in noise)
+    return any(filters.evaluate(expr, event) for event in noise)
 
 
 def _upstream_sha(repo: Path) -> str:

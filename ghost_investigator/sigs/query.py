@@ -223,14 +223,6 @@ class QuerySpec(pydantic.BaseModel):
     )
 
 
-    @pydantic.model_validator(mode='before')
-    @classmethod
-    def _upgrade_legacy(cls, data):
-        """Accept specs saved before aggregations were neutral."""
-        # pylint: disable=import-outside-toplevel
-        from ghost_investigator.backends.opensearch import legacy
-        return legacy.upgrade_query_spec(data)
-
     @property
     def is_aggregation(self) -> bool:
         """Whether this spec aggregates rather than searches."""

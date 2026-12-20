@@ -137,24 +137,10 @@ def make_tools(
 ) -> SketchTools:
     """The ``SketchTools`` for ``sketch``.
 
-    ``sketch`` is a ``backends.timesketch.Sketch`` (the rewritten
-    server). Objects from the legacy ``timesketch_api_client`` still
-    run on the OpenSearch backend until it is removed.
+    ``sketch`` is a ``backends.timesketch.Sketch``, or anything with a
+    ``backend()`` method returning a ``SearchBackend`` (tests, evals).
     """
-    # pylint: disable-next=import-outside-toplevel
-    from ghost_investigator.backends.timesketch.sketch import Sketch
-    if isinstance(sketch, Sketch):
-        backend = sketch.backend()
-    else:
-        # pylint: disable-next=import-outside-toplevel
-        from ghost_investigator.backends.opensearch.tools import (
-            TimesketchTools,
-        )
-        client = TimesketchTools(
-            config=config, sketch=sketch, cache_dir=cache_dir,
-            save_artifacts=save_artifacts,
-        )
-        backend = backend_registry.create('opensearch', tools=client)
+    backend = sketch.backend()
     # Code-built queries (FilterExprs) compile to this backend's dialect.
     backend_registry.activate(backend.dialect)
     return SketchTools(

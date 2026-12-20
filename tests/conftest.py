@@ -13,20 +13,12 @@
 # permissions and limitations under the License.
 """Shared pytest infrastructure for unit and end-to-end tests.
 
-Consolidates the timesketch_api_client mock bootstrap that used to be
-copy-pasted across every test file, and provides the Fake* classes
-plus wiring helpers that e2e tests use to drive the real orchestrator
-loop without any network or LLM calls.
-
-The mock bootstrap uses ``sys.modules.setdefault`` so existing
-per-file bootstraps in the legacy unit tests remain compatible -- the
-first registration wins and subsequent ``setdefault`` calls are
-no-ops.
+Provides the Fake* classes plus wiring helpers that e2e tests use to
+drive the real investigation loop without any network or LLM calls.
 """
 
 import hashlib
 import sys
-import types
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 from pathlib import Path
@@ -45,47 +37,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 
 # ---------------------------------------------------------------------
-# timesketch_api_client mock bootstrap.
-# ---------------------------------------------------------------------
-
-
-_TS_MOCK = types.ModuleType('timesketch_api_client')
-_TS_MOCK.search = types.ModuleType(
-    'timesketch_api_client.search'
-)
-_TS_MOCK.sketch = types.ModuleType(
-    'timesketch_api_client.sketch'
-)
-_TS_MOCK.config = types.ModuleType(
-    'timesketch_api_client.config'
-)
-_TS_MOCK.aggregation = types.ModuleType(
-    'timesketch_api_client.aggregation'
-)
-_TS_MOCK.search.Search = mock.MagicMock
-_TS_MOCK.search.DateRangeChip = mock.MagicMock
-_TS_MOCK.sketch.Sketch = mock.MagicMock
-_TS_MOCK.config.get_client = mock.MagicMock
-_TS_MOCK.aggregation.Aggregation = mock.MagicMock
-sys.modules.setdefault(
-    'timesketch_api_client', _TS_MOCK
-)
-sys.modules.setdefault(
-    'timesketch_api_client.search', _TS_MOCK.search
-)
-sys.modules.setdefault(
-    'timesketch_api_client.sketch', _TS_MOCK.sketch
-)
-sys.modules.setdefault(
-    'timesketch_api_client.config', _TS_MOCK.config
-)
-sys.modules.setdefault(
-    'timesketch_api_client.aggregation', _TS_MOCK.aggregation
-)
-
-
-# ---------------------------------------------------------------------
-# Fake Timesketch API objects for e2e tests.
+# Fake sketch for e2e tests.
 # ---------------------------------------------------------------------
 
 
@@ -105,221 +57,182 @@ def _empty_router(
     return pd.DataFrame(), []
 
 
-class FakeSearch:
-    """Stand-in for ``timesketch_api_client.search.Search``.
+def _with_ids(df: pd.DataFrame) -> pd.DataFrame:
+    """Give routed rows stable ``_id``/``_index`` columns.
 
-    Delegates every query to a ``query_router`` callable attached to
-    the enclosing ``FakeSketch``, so scenarios can control what each
-    query returns based on the query string or DSL.
+    Real hits always carry an identity; the agentic worker cites
+    events by it. Content-hashed, so the same row gets the same id
+    from every query.
+    """
+    if df.empty or '_id' in df.columns:
+        return df
+    df = df.copy()
+    df['_id'] = [
+        hashlib.sha1(repr(sorted(
+            (k, str(v)) for k, v in row.items()
+        )).encode()).hexdigest()[:12]
+        for row in df.to_dict('records')
+    ]
+    df['_index'] = 'fake-timeline'
+    return df
+
+
+class RoutedBackend:
+    """A ``SearchBackend`` whose searches come from a query router.
+
+    Speaks TSQ (so code-built queries and repairs behave as in
+    production); results are whatever the scenario's router returns
+    for the query text. Aggregations are empty and ``coverage``
+    reports the sketch's ``coverage_sources``.
     """
 
-    def __init__(self, sketch: 'FakeSketch | None' = None):
-        """Initialise the fake search.
+    name = 'routed'
 
-        Args:
-            sketch (FakeSketch | None): The fake sketch this search
-                is bound to; its ``_query_router`` attribute is used
-                to resolve results.
-        """
+    def __init__(self, sketch: 'FakeSketch'):
+        from ghost_investigator.backends.timesketch import TsqDialect
         self._sketch = sketch
-        self._query_router: QueryRouter = getattr(
-            sketch, '_query_router', _empty_router,
-        )
-        self.query_string: str = ''
-        self.query_dsl: dict | None = None
-        self.return_fields: list[str] | None = None
-        self.name: str = ''
-        self.description: str = ''
-        self.chips: list[Any] = []
-        self._last_df: pd.DataFrame = pd.DataFrame()
-        self._last_objects: list[dict] = []
-
-    def _route(self) -> None:
-        df, objects = self._query_router(
-            self.query_string,
-            self.query_dsl,
-            self.return_fields,
-        )
-        if not df.empty and '_id' not in df.columns:
-            # Real hits always carry ``_id``/``_index``; the agentic
-            # worker cites events by them. Content-hashed, so the
-            # same row gets the same id from every query.
-            df = df.copy()
-            df['_id'] = [
-                hashlib.sha1(repr(sorted(
-                    (k, str(v)) for k, v in row.items()
-                )).encode()).hexdigest()[:12]
-                for row in df.to_dict('records')
-            ]
-            df['_index'] = 'fake-index'
-        self._last_df = df
-        self._last_objects = objects
+        self._dialect = TsqDialect()
+        self._rows: dict[str, dict] = {}
 
     @property
-    def expected_size(self) -> int:
-        """Return len of the last result (routed on demand)."""
-        self._route()
-        return len(self._last_df)
+    def dialect(self):
+        return self._dialect
 
     @property
-    def table(self) -> pd.DataFrame:
-        """Return the result DataFrame (routed on demand)."""
-        self._route()
-        return self._last_df
+    def capabilities(self):
+        from ghost_investigator.backends import base
+        return base.Capabilities(regex=True, wildcard_fields=True,
+                                 direct_query=True)
 
-    @property
-    def _raw_response(self) -> dict:
-        """Return a minimal ``{objects, meta}`` raw response dict."""
-        self._route()
+    def known_fields(self) -> list[str]:
+        return [m['name'] for m in self._sketch.field_mappings]
+
+    def describe_schema(self) -> dict:
+        frame, _ = self._sketch.route('*', None, None)
         return {
-            'objects': self._last_objects,
-            'meta': {},
+            'total_events': len(frame),
+            'time_range': {},
+            'fields': list(self._sketch.field_mappings),
+            'data_sources': sorted(self._sketch.coverage_sources),
         }
 
-    def add_chip(self, chip: Any) -> None:
-        """Record chip additions (otherwise a no-op)."""
-        self.chips.append(chip)
+    def _native(self, query) -> str:
+        if query is None:
+            return ''
+        if isinstance(query, str):
+            return query
+        return self._dialect.compile(query)
 
-    def from_manual(
-        self,
-        query_dsl: dict | None = None,
-        return_fields: str | list[str] | None = None,
-        max_entries: int | None = None,
-    ) -> None:
-        """Populate the search from a manual DSL specification."""
-        del max_entries
-        self.query_dsl = query_dsl
-        if isinstance(return_fields, str):
-            self.return_fields = [
-                f.strip()
-                for f in return_fields.split(',')
-                if f.strip()
-            ]
-        else:
-            self.return_fields = return_fields
-        self._route()
+    def search(self, query, *, time_window=None, return_fields=None,
+               limit=None):
+        from ghost_investigator.backends import base
+        del time_window
+        text = self._native(query)
+        frame, _ = self._sketch.route(text, None, return_fields)
+        frame = _with_ids(frame)
+        total = len(frame)
+        if limit is not None:
+            frame = frame.iloc[:limit]
+        refs = []
+        if not frame.empty:
+            for row in frame.to_dict('records'):
+                ref = base.EventRef(str(row.get('_index', 'fake-timeline')),
+                                    str(row['_id']))
+                refs.append(ref)
+                self._rows[ref.event_id] = row
+            frame = frame.drop(columns=[c for c in ('_id', '_index')
+                                        if c in frame.columns])
+        self._sketch.searches.append(text)
+        return base.SearchResult(
+            frame=frame.reset_index(drop=True), refs=refs, total=total,
+            truncated=total > len(refs), native_query=text,
+        )
 
-    def save(self) -> None:
-        """No-op save; present so saved-view code paths succeed."""
-        return None
+    def aggregate(self, spec) -> pd.DataFrame:
+        from ghost_investigator.backends import base
+        kind = base.AggregationKind(spec.kind)
+        if kind == base.AggregationKind.HISTOGRAM:
+            return pd.DataFrame(columns=['bucket', 'count'])
+        if kind == base.AggregationKind.DISTINCT_COUNT:
+            return pd.DataFrame([{'count': 0}])
+        return pd.DataFrame(columns=[*spec.fields, 'count'])
 
+    def fetch_events(self, refs, fields=None) -> pd.DataFrame:
+        rows = [self._rows[r.event_id] for r in refs
+                if r.event_id in self._rows]
+        frame = pd.DataFrame(rows)
+        if fields and not frame.empty:
+            frame = frame[[f for f in fields if f in frame.columns]]
+        return frame
 
-class FakeStory:
-    """Captures the mutations the reporter makes to a Story.
-
-    Tests use the recorded ``texts`` and ``saved_searches`` lists to
-    assert the story was populated as expected.
-    """
-
-    def __init__(self, title: str = ''):
-        """Initialise an empty fake story.
-
-        Args:
-            title (str): Title the reporter passed to
-                ``create_story()``.
-        """
-        self.title = title
-        self.texts: list[tuple[str, int | None]] = []
-        self.saved_searches: list[Any] = []
-        self.saved: bool = False
-
-    def add_text(
-        self, text: str, index: int | None = None,
-    ) -> None:
-        """Record a text block written to the story."""
-        self.texts.append((text, index))
-
-    def add_saved_search(self, search: Any) -> None:
-        """Record a saved search embedded in the story."""
-        self.saved_searches.append(search)
-
-    def save(self) -> None:
-        """Mark the story as saved."""
-        self.saved = True
-
-
-class FakeApi:
-    """Minimal stand-in for ``sketch.api``.
-
-    Exposes ``api_root`` and a ``session`` whose ``post`` returns a
-    200 response with empty ``objects``/``meta`` so aggregation code
-    paths degrade to "no data" rather than crashing.
-    """
-
-    def __init__(self):
-        """Initialise a fake API client."""
-        self.api_root = 'http://fake:5000/api/v1'
-        self.session = mock.MagicMock()
-        response = mock.MagicMock()
-        response.status_code = 200
-        response.json.return_value = {
-            'objects': [],
-            'meta': {},
+    def coverage(self, data_types, time_window=None) -> dict:
+        from ghost_investigator.backends import base
+        del time_window
+        return {
+            d: (base.Coverage(present=True, first='2026-01-01T00:00:00Z',
+                              last='2026-12-31T23:59:59Z', count=1)
+                if d in self._sketch.coverage_sources
+                else base.Coverage(present=False))
+            for d in data_types
         }
-        response.raise_for_status.return_value = None
-        self.session.post.return_value = response
+
+    def fetch_by_tag(self, tag, fields=None):
+        return self.search('tag:"{0:s}"'.format(tag), return_fields=fields)
+
+    def tag_events(self, refs, tags) -> None:
+        self._sketch.tagged.append({'events': list(refs), 'tag': tags})
+
+    def label_events(self, refs, label) -> None:
+        self._sketch.labelled.append({'events': list(refs),
+                                      'label': label})
+
+    def save_view(self, name, query, description='') -> str:
+        self._sketch.views.append({'name': name, 'query': query,
+                                   'description': description})
+        return name
 
 
 class FakeSketch:
-    """Stand-in for a ``timesketch_api_client`` Sketch object.
+    """A sketch for e2e tests: queries resolve through a router.
 
-    Wraps a ``query_router`` and a list of field mappings so the
-    orchestrator's schema-discovery, query-execution, and
-    labelling/story code paths all succeed without network access.
+    ``make_tools`` calls ``backend()``, which returns a
+    ``RoutedBackend``; writes are recorded on the sketch.
     """
 
     def __init__(
         self,
         query_router: QueryRouter,
         field_mappings: list[dict],
-        sketch_id: int = 42,
+        sketch_id: str | int = 42,
+        coverage_sources: set[str] | None = None,
     ):
         """Initialise the fake sketch.
 
         Args:
             query_router (QueryRouter): Callable resolving
-                ``(query_string, query_dsl, return_fields)`` to a
+                ``(query_string, None, return_fields)`` to a
                 ``(DataFrame, list[dict])`` pair.
-            field_mappings (list[dict]): Field mappings returned via
-                ``sketch.data``.
-            sketch_id (int): Sketch identifier.
+            field_mappings (list[dict]): ``{'name', 'type'}`` dicts.
+            sketch_id: Sketch identifier.
+            coverage_sources: Data types ``coverage()`` reports as
+                present.
         """
         self._query_router = query_router
         self.id = sketch_id
-        self.data = {
-            'meta': {'mappings': list(field_mappings)},
-        }
-        self.api = FakeApi()
-        self.stories: list[FakeStory] = []
+        self.field_mappings = list(field_mappings)
+        self.coverage_sources = set(coverage_sources or ())
         self.labelled: list[dict] = []
         self.tagged: list[dict] = []
-        self.attributes: list[dict] = []
+        self.views: list[dict] = []
+        self.searches: list[str] = []
 
-    def label_events(self, events: Any, label: Any) -> None:
-        """Record labels applied to events."""
-        self.labelled.append(
-            {'events': events, 'label': label}
-        )
+    def route(self, query, query_dsl, return_fields):
+        """Resolve one query through the scenario router."""
+        return self._query_router(query, query_dsl, return_fields)
 
-    def tag_events(self, events: Any, tag: Any) -> None:
-        """Record tags applied to events."""
-        self.tagged.append(
-            {'events': events, 'tag': tag}
-        )
-
-    def add_attribute(
-        self, *args: Any, **kwargs: Any,
-    ) -> None:
-        """Record attribute mutations (otherwise a no-op)."""
-        self.attributes.append(
-            {'args': args, 'kwargs': kwargs}
-        )
-
-    def create_story(self, title: str) -> FakeStory:
-        """Create and track a ``FakeStory``."""
-        story = FakeStory(title=title)
-        self.stories.append(story)
-        return story
+    def backend(self) -> RoutedBackend:
+        """The backend ``make_tools`` runs on."""
+        return RoutedBackend(self)
 
 
 # ---------------------------------------------------------------------
@@ -457,10 +370,12 @@ def build_query_router(
         return_fields: list[str] | None,
     ) -> tuple[pd.DataFrame, list[dict]]:
         del return_fields
-        qs = (query_string or '').lower()
+        # Quotes are ignored so TSQ's quoted field names still match
+        # keys written as ``field:value``.
+        qs = (query_string or '').lower().replace('"', '')
         dsl_str = str(query_dsl or '').lower()
         for key, result in scenario.query_results.items():
-            needle = key.lower()
+            needle = key.lower().replace('"', '')
             if not needle:
                 continue
             if needle in qs or needle in dsl_str:
@@ -813,13 +728,3 @@ def _fresh_active_dialect():
     yield
     # pylint: disable-next=protected-access
     registry._ACTIVE_DIALECT.reset(token)
-
-
-@pytest.fixture
-def lucene_dialect():
-    """Compile code-built queries to Lucene (OpenSearch-era tests)."""
-    # pylint: disable-next=import-outside-toplevel
-    from ghost_investigator import backends
-    with backends.using_dialect(
-            backends.registry.dialect_for('opensearch')) as dialect:
-        yield dialect

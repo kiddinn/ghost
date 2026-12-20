@@ -15,7 +15,6 @@
 
 import sys
 import sqlite3
-import types
 from pathlib import Path
 from unittest import mock
 
@@ -25,31 +24,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-_TS_MOCK = types.ModuleType('timesketch_api_client')
-_TS_MOCK.search = types.ModuleType(
-    'timesketch_api_client.search',
-)
-_TS_MOCK.sketch = types.ModuleType(
-    'timesketch_api_client.sketch',
-)
-_TS_MOCK.config = types.ModuleType(
-    'timesketch_api_client.config',
-)
-_TS_MOCK.search.Search = mock.MagicMock
-_TS_MOCK.search.DateRangeChip = mock.MagicMock
-_TS_MOCK.sketch.Sketch = mock.MagicMock
-sys.modules.setdefault(
-    'timesketch_api_client', _TS_MOCK,
-)
-sys.modules.setdefault(
-    'timesketch_api_client.search', _TS_MOCK.search,
-)
-sys.modules.setdefault(
-    'timesketch_api_client.sketch', _TS_MOCK.sketch,
-)
-sys.modules.setdefault(
-    'timesketch_api_client.config', _TS_MOCK.config,
-)
 
 from ghost_investigator.agents.sketch_context import (  # noqa: E402
     SketchContextAgent,

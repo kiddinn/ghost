@@ -15,7 +15,7 @@
 
 Python code that needs a query (anti-forensics checks, baselines,
 IOC pivots, templates) builds one of these and lets the backend's
-dialect compile it, instead of concatenating Lucene. Values are
+dialect compile it, instead of concatenating query text. Values are
 plain Python; escaping is the compiler's job.
 
     expr = all_of(eq('data_type', 'windows:evtx:record'),
@@ -260,8 +260,7 @@ def evaluate(expr: FilterExpr, event: dict, lookup: Any = None) -> bool:
 
     Returns:
         Whether the event matches. String comparison is
-        case-insensitive, as on OpenSearch keyword-with-lowercase
-        and ClickHouse ``ILIKE``-style matching.
+        case-insensitive, as in TSQ's default matching.
     """
     get = lookup or (lambda e, f: e.get(f))
     if isinstance(expr, MatchAll):

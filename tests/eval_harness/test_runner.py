@@ -43,14 +43,8 @@ def _fake_result(summary: str, iterations: int = 1) -> object:
 def _tagging_investigate(query: str, summary: str):
     """Return an ``investigate`` stub that searches, tags, and reports."""
     def investigate(sketch, **kwargs):
-        from timesketch_api_client import search as ts_search
-        search = ts_search.Search(sketch=sketch)
-        search.query_string = query
-        search.table  # pylint: disable=pointless-statement
-        sketch.tag_events(
-            events=search._raw_response['objects'],  # pylint: disable=W0212
-            tags=['evidence'],
-        )
+        backend = sketch.backend()
+        backend.tag_events(backend.search(query).refs, ['evidence'])
         assert kwargs['learn_enabled'] is False
         return _fake_result(summary)
     return investigate
@@ -94,8 +88,8 @@ class TestRunOnce:
         record = runner.run_once(
             'tiny_logon', 'stub', {'use_base_models': True}, None,
             investigate=_tagging_investigate(
-                'event_identifier:4624 AND computer_name:"HOST-A" AND '
-                'alice AND datetime:[2026-04-10 TO 2026-04-11}',
+                '"event_identifier":4624 AND "computer_name":"HOST-A" AND '
+                'alice AND datetime:["2026-04-10" TO "2026-04-11"}',
                 'Yes: alice logged on to HOST-A (T1078).',
             ),
         )
@@ -136,7 +130,8 @@ class TestRunOnce:
             'tiny_logon', 'stub', {'use_base_models': True},
             judge_lm=object(),
             investigate=_tagging_investigate(
-                'event_identifier:4624 AND alice AND computer_name:"HOST-A"',
+                '"event_identifier":4624 AND alice AND '
+                '"computer_name":"HOST-A"',
                 'alice logged on to HOST-A',
             ),
         )
@@ -317,7 +312,9 @@ def test_targets_and_metrics_are_backend_neutral():
     from evals.engine import targets
     from ghost_investigator.backends import filters
 
-    target = targets.build('opensearch', [{'_id': 'a', 'tag': ['x']}])
+    target = targets.build('timesketch', [{'_id': 'a'}, {'_id': 'b'}])
+    backend = target.sketch.backend()
+    backend.tag_events(backend.search('"event_id":a').refs, ['x'])
     assert metrics.tagged_event_ids(target.store) == {'a'}
     store = memory_backend.InMemoryBackend([{'_id': 'a'}, {'_id': 'b'}])
     refs = store.search(filters.eq('_id', 'b')).refs

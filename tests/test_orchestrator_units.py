@@ -27,8 +27,8 @@ from ghost_investigator.graph.state import (
 from ghost_investigator.loop_driver import (
     promote_related,
 )
-from ghost_investigator.backends.opensearch.hygiene import (
-    _extract_data_type_values,
+from ghost_investigator.backends.timesketch.dialect import (
+    data_types_in as _extract_data_type_values,
 )
 from ghost_investigator.graph._helpers import (
     apply_verification_demotions,
@@ -141,13 +141,13 @@ class TestExtractDataTypeValues:
 
     def test_simple_data_type(self):
         result = _extract_data_type_values(
-            'data_type:"windows:evtx:record"'
+            '"data_type":"windows:evtx:record"'
         )
         assert result == ['windows:evtx:record']
 
     def test_or_group(self):
         result = _extract_data_type_values(
-            'data_type:("windows:evtx:record" OR '
+            '"data_type":("windows:evtx:record" OR '
             '"windows:prefetch:entry")'
         )
         assert 'windows:evtx:record' in result
@@ -155,13 +155,13 @@ class TestExtractDataTypeValues:
 
     def test_no_data_type(self):
         result = _extract_data_type_values(
-            'event_id:4624 AND user:admin'
+            '"event_id":4624 AND "user":admin'
         )
         assert result == []
 
     def test_wildcard_data_type(self):
         result = _extract_data_type_values(
-            'data_type:winreg*'
+            '"data_type":winreg*'
         )
         assert 'winreg*' in result
 

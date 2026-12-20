@@ -348,59 +348,6 @@ def _learned_pattern_lines(
     return '\n'.join(lines)
 
 
-# Injected into CraftQuery so the LLM knows the full query surface.
-# Keep concise -- one example per feature.
-TIMESKETCH_QUERY_REFERENCE: str = '''
-Timesketch Query Reference (OpenSearch / Lucene):
-
-1. Basic field match:
-   event_id:4624
-   data_type:"windows:evtx:record"
-
-2. Multi-value OR:
-   event_id:(4624 OR 4625 OR 4634)
-   Limit to ~8 OR alternatives per clause.
-
-3. Wildcards (suffix only — NO leading wildcards):
-   process_name:power*
-   A prefix containing colons needs each colon escaped:
-   data_type:windows\\:evtx*
-   Prefer the exact quoted value when you know it.
-
-4. Date/time range filter:
-   datetime:[2024-01-01T00:00:00 TO 2024-01-31T23:59:59]
-   Use ISO 8601 format. Open-ended: datetime:[2024-03-01 TO *]
-
-5. Regex (surround with forward slashes):
-   process_name:/powershell.*\\-enc.*/
-   command_line:/\\\\\\\\[0-9]+\\.[0-9]+\\.[0-9]+/
-
-6. Proximity / phrase with slop:
-   message:"login failed"~3
-
-7. Timesketch tags and labels:
-   tag:"phishing"
-   label:"suspicious"
-   These are virtual fields — not in the schema but always
-   available.
-
-8. Cross-timeline filtering:
-   __ts_timeline_id:(3 OR 5)
-   Use timeline numeric IDs from the sketch.
-
-9. Negation:
-   NOT data_type:"fs:stat"
-   event_id:4624 AND NOT user:"SYSTEM"
-
-10. Quoting rules:
-    - Values with colons MUST be quoted:
-      data_type:"windows:evtx:record"
-    - Values with dots/spaces should be quoted:
-      message:"truecrypt.sys"
-    - Wildcards do not work inside quotes; escape colons
-      instead: data_type:windows\\:evtx*
-'''.strip()
-
 # MITRE ATT&CK tactics first, then forensic-specific.
 FORENSIC_CATEGORIES: tuple[str, ...] = (
     'initial_access',
@@ -696,7 +643,7 @@ class QueryTemplate:
     """A proven forensic query pattern.
 
     ``filter`` is the backend-neutral form (``backends.filters``);
-    ``native_query`` is Lucene text kept for patterns the neutral
+    ``native_query`` is TSQ text kept for patterns the neutral
     form cannot express. ``query_string`` renders whichever is set
     in the active backend's dialect.
     """

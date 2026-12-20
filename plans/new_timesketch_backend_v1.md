@@ -137,6 +137,27 @@ Stage 4 notes:
 - Tests: an autouse fixture resets the active dialect per test; the
   `lucene_dialect` fixture pins OpenSearch-era tests until stage 5.
 
+Stage 5 notes:
+
+- Deleted: `backends/opensearch/` (incl. the legacy QuerySpec DSL
+  upgrade; old `query_dsl` keys are now ignored), the Lucene reference
+  prompt, `timesketch-api-client` from `setup.py`/`requirements.txt`,
+  `scripts/convert_templates_to_filters.py`, and the eval engine's
+  Lucene/DSL evaluators. `luqum` stays for `from_lucene` (one-time
+  migration of pre-TSQ memory databases and drop-ins).
+- `make_tools(config, sketch)` calls `sketch.backend()`; anything with
+  that method works (tests, evals).
+- The fake server moved to `evals/engine/server.py` (tests re-export it
+  from `tests/timesketch_fake.py`). `evaluate=True` runs queries through
+  `evals/engine/tsq.py`, an in-memory TSQ engine (search semantics plus
+  the pipe stages Ghost emits), and logs every query. It is the only
+  eval target (`--backend timesketch`).
+- The backend contract suite runs the real `TimesketchBackend` over the
+  evaluating fake, alongside the JSON-filter in-memory backend.
+- e2e/golden tests use `FakeSketch.backend()` -> a router-backed TSQ
+  backend; the router ignores quotes so `field:value` keys still match.
+- The upstream TSQ check also covers every shipped `filter:` template.
+
 ## Ghost coupling found (pre-port)
 
 - `backends/base.py` already defines `SearchBackend`/`QueryDialect`

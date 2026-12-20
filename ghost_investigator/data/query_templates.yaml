@@ -1,6 +1,6 @@
 # Forensic query template library for Timesketch.
 #
-# Each template is a proven OpenSearch/Lucene query pattern
+# Each template is a proven query pattern (a neutral filter, or TSQ)
 # that the Query Expert can adapt verbatim or modify to fit
 # a specific sub-question. Templates are recalled by keyword
 # and MITRE technique match against the sub-question.

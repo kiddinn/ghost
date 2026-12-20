@@ -33,7 +33,6 @@ setup(
         ],
     },
     install_requires=[
-        'timesketch-api-client',
         'dspy>=3.5.0',
         'json_repair>=0.30',
         'pandas',

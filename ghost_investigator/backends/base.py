@@ -14,9 +14,9 @@
 """The search-backend contract.
 
 Everything the investigator needs from a datastore, stated without
-reference to any query language. Timesketch today stores events in
-OpenSearch and is moving to ClickHouse; each store is a
-``SearchBackend`` plugin under ``backends/<name>/``. Code outside a
+reference to any query language. Each store is a ``SearchBackend``
+plugin under ``backends/<name>/`` (today: ``timesketch``, the
+ClickHouse-backed server). Code outside a
 plugin never imports a datastore client or writes a native query
 string by hand: it builds a ``FilterExpr`` (``backends.filters``) and
 asks the backend's dialect to compile it. Queries written by the LLM
@@ -38,8 +38,8 @@ from ghost_investigator.backends import filters
 class EventRef:
     """Opaque, stable identity of one stored event.
 
-    ``collection`` is where the event lives (an OpenSearch index, a
-    ClickHouse table or partition) and ``event_id`` its id there.
+    ``collection`` is where the event lives (a Timesketch timeline)
+    and ``event_id`` its id there.
     Neither is meaningful outside the backend that issued it.
     """
 
