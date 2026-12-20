@@ -13,9 +13,9 @@
 # limitations under the License.
 """Datastore specifics stay inside their backend plugin.
 
-Timesketch is moving from OpenSearch to ClickHouse, so nothing outside
-``backends/opensearch/`` may touch the OpenSearch search client,
-luqum, or raw OpenSearch DSL. Core code may import the plugin only
+Nothing outside a backend plugin (``backends/opensearch/``,
+``backends/timesketch/``) may touch a datastore client, luqum, or raw
+OpenSearch DSL. Core code may import the plugin only
 where the backend is chosen and built, or for type checking.
 """
 
@@ -27,6 +27,7 @@ import pytest
 _PACKAGE = pathlib.Path(__file__).resolve().parent.parent / (
     'ghost_investigator')
 _PLUGIN = _PACKAGE / 'backends' / 'opensearch'
+_PLUGINS = (_PLUGIN, _PACKAGE / 'backends' / 'timesketch')
 
 # Modules that may import the OpenSearch plugin at run time: the
 # composition roots that build a backend, the registry that loads
@@ -48,7 +49,7 @@ _FORBIDDEN_FROM_CLIENT = {'search', 'aggregation'}
 
 def _core_files():
     for path in sorted(_PACKAGE.rglob('*.py')):
-        if _PLUGIN in path.parents:
+        if any(plugin in path.parents for plugin in _PLUGINS):
             continue
         yield path
 

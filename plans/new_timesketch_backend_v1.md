@@ -89,6 +89,25 @@ Verified against upstream's own parser/compiler (stage 2):
   clickhouse-connect, sqlalchemy, fastapi) are set. Run it after every
   upstream bump.
 
+Stage 3 notes:
+
+- `backends/timesketch/from_lucene.py` translates Lucene with the old
+  semantics: on text fields a term meant "contains" (token match), so
+  `username:SYSTEM` becomes `"username":*SYSTEM*`; keyword fields
+  (`data_type`, `event_identifier`, `tag`, ...) stay exact.
+- The knowledge base (`data/`) is TSQ now; key `opensearch_query` is
+  renamed `query` (YAML, `ForensicMemoryEntry`, SQLite). Existing
+  `forensic_memory.db` files are migrated on open: column renamed,
+  learned rows translated once (untranslatable ones emptied).
+- The old ForensicArtifacts importer wrote `key_path:*Two Words*`, which
+  Lucene read as `*Two AND Words*` (23 entries). The importer now builds
+  `FilterExpr`s, and the committed YAML equals a re-run at the pinned
+  upstream commit.
+- LLM output goes through `hygiene.sanitize` (Lucene habits: bare terms
+  on free-text fields, `*two words*`, `||`, `_exists_`, fuzzy/boost,
+  unquoted field names) and `hygiene.repair_spec` (structure, balance,
+  unknown fields fuzzy-fixed or dropped).
+
 ## Ghost coupling found (pre-port)
 
 - `backends/base.py` already defines `SearchBackend`/`QueryDialect`

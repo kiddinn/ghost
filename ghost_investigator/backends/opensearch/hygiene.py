@@ -22,6 +22,7 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
+from ghost_investigator.backends import fields
 from ghost_investigator.sigs.common_models import QueryType
 from ghost_investigator.sigs.query import (
     AggregationRequest,
@@ -238,47 +239,6 @@ def _extract_data_type_values(
     return list(seen)
 
 
-def _fuzzy_match_field(
-    name: str,
-    known: set[str],
-) -> str | None:
-    """Find a likely match for an unknown field name.
-
-    Tries exact match, case-insensitive match, underscore
-    variations, and common Timesketch field prefixes
-    (``event_data.``, ``xml_string.``).
-
-    Args:
-        name (str): Unknown field name from a query.
-        known (set[str]): Schema field names.
-
-    Returns:
-        Matching known name, or None when no match found.
-    """
-    if name in known:
-        return name
-
-    lower_known = {k.lower(): k for k in known}
-    if name.lower() in lower_known:
-        return lower_known[name.lower()]
-
-    candidate = name.lower().replace('-', '_')
-    if candidate in lower_known:
-        return lower_known[candidate]
-
-    for prefix in ('event_data.', 'xml_string.'):
-        prefixed = '{0:s}{1:s}'.format(prefix, name)
-        if prefixed in known:
-            return prefixed
-        if prefixed.lower() in lower_known:
-            return lower_known[prefixed.lower()]
-
-    suffix = '.' + name.lower()
-    for key, original in lower_known.items():
-        if key.endswith(suffix):
-            return original
-
-    return None
 
 
 def _outer_parens_wrap_whole_string(s: str) -> bool:
@@ -473,7 +433,7 @@ def _validate_fields_against_schema(
     for name in fields:
         if name in known:
             continue
-        match = _fuzzy_match_field(name, known)
+        match = fields.fuzzy_match_field(name, known)
         if match:
             logger.debug(
                 'Field validation: rewriting %r '

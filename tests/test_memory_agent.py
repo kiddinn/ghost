@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS forensic_memories (
     artifact_name    TEXT    NOT NULL UNIQUE,
     artifact_type    TEXT    NOT NULL,
     description      TEXT    NOT NULL,
-    opensearch_query TEXT    NOT NULL DEFAULT '',
+    query TEXT    NOT NULL DEFAULT '',
     tags             TEXT    NOT NULL DEFAULT '',
     source           TEXT    NOT NULL DEFAULT 'builtin',
     confidence       REAL    NOT NULL DEFAULT 0.8,
@@ -104,7 +104,7 @@ def _sample_entry(
         'Windows hosts — attackers write a binary path here '
         'to survive reboots.'
     ),
-    opensearch_query: str = 'registry_path:*\\Run\\*',
+    query: str = 'registry_path:*\\Run\\*',
 ) -> ForensicMemoryEntry:
     """Construct a minimal ForensicMemoryEntry for tests."""
     return ForensicMemoryEntry(
@@ -113,7 +113,7 @@ def _sample_entry(
         artifact_name=artifact_name,
         artifact_type='registry_key',
         description=description,
-        opensearch_query=opensearch_query,
+        query=query,
         tags=['persistence', 'registry'],
         confidence=0.85,
     )

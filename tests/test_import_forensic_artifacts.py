@@ -60,7 +60,7 @@ class TestConvertArtifact:
             e['artifact_name']
             == 'WindowsActiveDirectoryDatabaseFile'
         )
-        assert e['opensearch_query'] == 'filename:"ntds.dit"'
+        assert e['query'] == '"filename":*ntds.dit*'
         assert e['source'] == 'forensic_artifacts'
         # ntds keyword -> credential_access bucket.
         assert e['category'] == 'credential_access'
@@ -115,7 +115,7 @@ class TestConvertArtifact:
         }
         e = imp.convert_artifact(art)[0]
         assert e['artifact_type'] == 'registry_key'
-        assert e['opensearch_query'] == 'key_path:*Run*'
+        assert e['query'] == '"key_path":*Run*'
         assert e['category'] == 'persistence'
 
     def test_unqueryable_source_is_skipped(self):

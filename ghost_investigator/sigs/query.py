@@ -270,6 +270,32 @@ class QuerySpec(pydantic.BaseModel):
         )
 
 
+def repair_structure(query_spec: QuerySpec) -> QuerySpec:
+    """Fix structural mistakes in an LLM-written spec, in any dialect.
+
+    - An aggregation attached to a search is dropped.
+    - An aggregation with no field to group by becomes a search (a
+      histogram may omit its field: it buckets ``datetime``).
+    """
+    qtype = query_spec.query_type
+    aggregation = query_spec.aggregation
+    query = query_spec.query_string
+    if qtype == QueryType.SEARCH:
+        if aggregation is None:
+            return query_spec
+        return query_spec.model_copy(update={'aggregation': None})
+    fields = [f for f in (aggregation.fields if aggregation else []) if f]
+    if not fields and qtype != QueryType.DATE_HISTOGRAM:
+        return query_spec.model_copy(update={
+            'query_type': QueryType.SEARCH, 'aggregation': None,
+            'query_string': query or '*',
+        })
+    if aggregation is None:
+        return query_spec.model_copy(
+            update={'aggregation': AggregationRequest()})
+    return query_spec
+
+
 class ExploreSchema(dspy.Signature):
     """Analyse sketch field statistics into a data summary.
 

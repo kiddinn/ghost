@@ -395,11 +395,12 @@ class ForensicMemoryEntry(pydantic.BaseModel):
             'case-specific values'
         )
     )
-    opensearch_query: str = pydantic.Field(
+    query: str = pydantic.Field(
         default='',
         description=(
-            'Reusable OpenSearch query string for '
-            'locating this artifact'
+            'Reusable Timesketch TSQ query for locating '
+            'this artifact (quote field names, e.g. '
+            '"data_type":"windows:prefetch")'
         ),
     )
     tags: list[str] = pydantic.Field(

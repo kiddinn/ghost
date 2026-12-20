@@ -109,11 +109,31 @@ def _load_artifact_yaml(
     entries = data.get('artifacts', []) or []
     out: list[dict] = []
     for entry in entries:
-        e = dict(entry)
+        e = _upgrade_legacy_query(dict(entry))
         if 'platform' not in e and default_platform:
             e['platform'] = default_platform
         out.append(e)
     return out
+
+
+def _upgrade_legacy_query(entry: dict) -> dict:
+    """Accept a pre-TSQ entry: ``opensearch_query`` holding Lucene."""
+    legacy = entry.pop('opensearch_query', None)
+    if legacy and not entry.get('query'):
+        entry['query'] = _lucene_to_tsq(legacy)
+    return entry
+
+
+def _lucene_to_tsq(text: str) -> str:
+    """TSQ for a Lucene query, or '' when it cannot be translated."""
+    # pylint: disable-next=import-outside-toplevel
+    from ghost_investigator.backends.timesketch import from_lucene
+    try:
+        return from_lucene.translate(text)
+    except from_lucene.Untranslatable as exception:
+        logger.debug('Dropping untranslatable query %r: %s', text,
+                     exception)
+        return ''
 
 
 def _load_builtin_knowledge() -> list[dict]:
@@ -153,7 +173,7 @@ CREATE TABLE IF NOT EXISTS forensic_memories (
     artifact_name    TEXT    NOT NULL UNIQUE,
     artifact_type    TEXT    NOT NULL,
     description      TEXT    NOT NULL,
-    opensearch_query TEXT    NOT NULL DEFAULT '',
+    query            TEXT    NOT NULL DEFAULT '',
     tags             TEXT    NOT NULL DEFAULT '',
     source           TEXT    NOT NULL DEFAULT 'builtin',
     confidence       REAL    NOT NULL DEFAULT 0.8,
@@ -179,6 +199,8 @@ def migrate_schema(conn: sqlite3.Connection) -> None:
             "PRAGMA table_info(forensic_memories)"
         ).fetchall()
         columns = {row['name'] for row in rows}
+        if 'opensearch_query' in columns and 'query' not in columns:
+            _migrate_lucene_queries(conn)
         if 'times_seen' not in columns:
             conn.execute(
                 'ALTER TABLE forensic_memories '
@@ -189,6 +211,27 @@ def migrate_schema(conn: sqlite3.Connection) -> None:
         logger.debug(
             'Schema migration skipped: %s', exception,
         )
+
+
+def _migrate_lucene_queries(conn: sqlite3.Connection) -> None:
+    """Rename ``opensearch_query`` and translate learned rows to TSQ.
+
+    Databases written before the move to the ClickHouse Timesketch
+    hold Lucene. Builtins are refreshed by ``seed_builtins``; rows
+    learned from earlier cases are translated once, here, so they can
+    be shown to the query writer as TSQ examples.
+    """
+    conn.execute('ALTER TABLE forensic_memories '
+                 'RENAME COLUMN opensearch_query TO query')
+    rows = conn.execute(
+        "SELECT id, query FROM forensic_memories "
+        "WHERE source != 'builtin' AND query != ''"
+    ).fetchall()
+    for row in rows:
+        conn.execute('UPDATE forensic_memories SET query = ? WHERE id = ?',
+                     (_lucene_to_tsq(row['query']), row['id']))
+    logger.info('Translated %d learned artefact queries to TSQ.',
+                len(rows))
 
 
 def seed_builtins(conn: sqlite3.Connection) -> None:
@@ -208,7 +251,7 @@ def seed_builtins(conn: sqlite3.Connection) -> None:
                 INSERT INTO forensic_memories
                     (platform, category, artifact_name,
                      artifact_type, description,
-                     opensearch_query, tags, source,
+                     query, tags, source,
                      confidence, times_consulted,
                      created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?,
@@ -218,7 +261,7 @@ def seed_builtins(conn: sqlite3.Connection) -> None:
                     category = excluded.category,
                     artifact_type = excluded.artifact_type,
                     description = excluded.description,
-                    opensearch_query = excluded.opensearch_query,
+                    query = excluded.query,
                     tags = excluded.tags,
                     confidence = excluded.confidence
                 WHERE forensic_memories.source = 'builtin'
@@ -229,7 +272,7 @@ def seed_builtins(conn: sqlite3.Connection) -> None:
                     entry['artifact_name'],
                     entry['artifact_type'],
                     entry['description'],
-                    entry.get('opensearch_query', ''),
+                    entry.get('query', ''),
                     entry.get('tags', ''),
                     entry.get('confidence', 0.8),
                     now,
@@ -270,7 +313,7 @@ def search_memories(
             '''
             SELECT artifact_name, platform,
                    category, artifact_type,
-                   description, opensearch_query,
+                   description, query,
                    confidence, times_consulted, source
             FROM forensic_memories
             WHERE (platform = ?
@@ -327,7 +370,7 @@ def store_memory(
             INSERT OR IGNORE INTO forensic_memories
                 (platform, category, artifact_name,
                  artifact_type, description,
-                 opensearch_query, tags, source,
+                 query, tags, source,
                  confidence, times_consulted,
                  created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
@@ -339,7 +382,7 @@ def store_memory(
                 entry.artifact_name,
                 entry.artifact_type,
                 entry.description,
-                entry.opensearch_query,
+                entry.query,
                 tags,
                 source,
                 entry.confidence,
@@ -511,7 +554,7 @@ def format_recall(memories: list[dict]) -> str:
     lines: list[str] = []
     for m in memories:
         desc = m['description'][:200].replace('\n', ' ')
-        query = m['opensearch_query'][:200]
+        query = m['query'][:200]
         parts = [
             '[{0:s}/{1:s}] {2:s}'.format(
                 m['category'],

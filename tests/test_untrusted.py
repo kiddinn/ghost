@@ -152,7 +152,7 @@ def test_schema_field_values_marked_and_capped():
 def test_learned_memory_marked_builtin_not():
     row = {
         'category': 'c', 'platform': 'windows', 'artifact_name': 'a',
-        'description': 'd', 'opensearch_query': 'q',
+        'description': 'd', 'query': 'q',
     }
     text = artifact_store.format_recall([
         dict(row, source='builtin'), dict(row, source='learned'),

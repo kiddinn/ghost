@@ -163,7 +163,7 @@ class LuceneDialect:
     def expand_aliases(self, query: str, entities) -> str:
         """Add known aliases of entities named in ``query``."""
         # pylint: disable-next=import-outside-toplevel
-        from ghost_investigator.backends.opensearch import aliases
+        from ghost_investigator.backends import aliases
         return aliases.expand_aliases(query, entities)
 
     def fields_in(self, query: str) -> list[str]:

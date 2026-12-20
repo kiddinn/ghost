@@ -413,15 +413,19 @@ class TsqDialect:
         return base.PreflightResult(True, 'ok', '')
 
     def repair(self, query_spec, schema=None):
-        del schema
-        return query_spec
+        # pylint: disable-next=import-outside-toplevel
+        from ghost_investigator.backends.timesketch import hygiene
+        return hygiene.repair_spec(query_spec, schema)
 
     def sanitize(self, query: str) -> str:
-        return query
+        # pylint: disable-next=import-outside-toplevel
+        from ghost_investigator.backends.timesketch import hygiene
+        return hygiene.sanitize(query)
 
     def expand_aliases(self, query: str, entities) -> str:
-        del entities
-        return query
+        # pylint: disable-next=import-outside-toplevel
+        from ghost_investigator.backends import aliases
+        return aliases.expand_aliases(query, entities)
 
     def fields_in(self, query: str) -> list[str]:
         return fields_in(query)

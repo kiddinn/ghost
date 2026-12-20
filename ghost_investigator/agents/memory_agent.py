@@ -232,7 +232,7 @@ class MemoryAgent(BaseInvestigatorAgent):
                 (
                     entry.artifact_name,
                     entry.description,
-                    entry.opensearch_query or '',
+                    entry.query or '',
                 )
             ).lower()
             for ref in discovered_entities:

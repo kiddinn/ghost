@@ -13,6 +13,9 @@
 # limitations under the License.
 """Check Ghost's TSQ against upstream's parser and compiler.
 
+Covers compiled filters, backend pipe stages, the prompt reference,
+Lucene translations, repaired LLM output and the whole knowledge base.
+
 Opt-in, because it needs a Timesketch checkout and a Python >= 3.14
 environment with the server's dependencies (pydantic,
 clickhouse-connect, sqlalchemy, fastapi):
@@ -30,7 +33,9 @@ import pytest
 
 from ghost_investigator.backends.timesketch import reference
 
+from tests import test_from_lucene
 from tests import test_tsq_dialect
+from tests import test_tsq_hygiene
 
 SERVER = os.environ.get('GHOST_TSQ_SERVER')
 PYTHON = os.environ.get('GHOST_TSQ_PYTHON')
@@ -104,6 +109,10 @@ def _reference_examples():
 def test_ghost_tsq_parses_upstream():
     queries = [q for _, q in test_tsq_dialect.COMPILED]
     queries += BACKEND_QUERIES + _reference_examples()
+    queries += [q for _, q in test_from_lucene.TRANSLATIONS]
+    queries += [q for _, q in test_tsq_hygiene.SANITIZED]
+    queries += [q for _, q in test_from_lucene._data_queries() if q.strip()]
+    queries = list(dict.fromkeys(queries))
     env = dict(os.environ, TIMESKETCH_SERVER_SETTINGS=os.path.join(
         SERVER, 'settings_example.toml'))
     proc = subprocess.run(
