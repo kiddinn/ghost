@@ -105,7 +105,7 @@ def init(state: GraphState, ctx: RunContext) -> dict:
         )
     else:
         logger.info(
-            'Starting investigation %s for sketch %d: %r',
+            'Starting investigation %s for sketch %s: %r',
             ctx.investigation_id,
             state.sketch_id,
             state.question,
@@ -164,7 +164,7 @@ def explore_schema(state: GraphState, ctx: RunContext) -> dict:
     if state.schema is not None:
         return {}
     logger.info(
-        'Discovering schema for sketch %d.', state.sketch_id,
+        'Discovering schema for sketch %s.', state.sketch_id,
     )
     ctx.notify_fn('schema_discovery_start', {})
     ctx.notify_fn('schema_fetching_start', {})

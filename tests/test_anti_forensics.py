@@ -97,8 +97,8 @@ class TestLogCleared:
         }])
         runner = _runner_from_map({
             (
-                'event_identifier:(1102 OR 104) AND '
-                'data_type:"windows:evtx:record"'
+                '"event_identifier":(1102 OR 104) AND '
+                '"data_type":"windows:evtx:record"'
             ): df,
         })
         signals = detect_log_cleared(
@@ -121,8 +121,8 @@ class TestLogCleared:
         }])
         runner = _runner_from_map({
             (
-                'event_identifier:(1102 OR 104) AND '
-                'data_type:"windows:evtx:record"'
+                '"event_identifier":(1102 OR 104) AND '
+                '"data_type":"windows:evtx:record"'
             ): df,
         })
         signals = detect_log_cleared(
@@ -151,10 +151,10 @@ class TestLogCleared:
              'message': 'Account Name: dave Logon ID: 0x9'},
         ])
         runner = _runner_from_map({
-            'event_identifier:(1102 OR 104) AND '
-            'data_type:"windows:evtx:record"': clear,
-            'event_identifier:(4634 OR 4647) AND hostname:"HOST1"': logoffs,
-            'event_identifier:4624 AND hostname:"HOST1" AND "0x1100"':
+            '"event_identifier":(1102 OR 104) AND '
+            '"data_type":"windows:evtx:record"': clear,
+            '"event_identifier":(4634 OR 4647) AND "hostname":"HOST1"': logoffs,
+            '"event_identifier":4624 AND "hostname":"HOST1" AND "0x1100"':
                 pd.DataFrame([{'_id': 'lg'}]),
         })
         (signal,) = detect_log_cleared(
@@ -189,8 +189,8 @@ class TestLogServiceInterrupted:
         }])
         runner = _runner_from_map({
             (
-                'event_identifier:(1100 OR 1101 OR 7034 OR '
-                '7036) AND data_type:"windows:evtx:record"'
+                '"event_identifier":(1100 OR 1101 OR 7034 OR '
+                '7036) AND "data_type":"windows:evtx:record"'
             ): df,
         })
         signals = detect_log_service_interrupted(
@@ -213,8 +213,8 @@ class TestLogServiceInterrupted:
         ])
         runner = _runner_from_map({
             (
-                'event_identifier:(1100 OR 1101 OR 7034 OR '
-                '7036) AND data_type:"windows:evtx:record"'
+                '"event_identifier":(1100 OR 1101 OR 7034 OR '
+                '7036) AND "data_type":"windows:evtx:record"'
             ): df,
         })
         signals = detect_log_service_interrupted(
@@ -285,7 +285,7 @@ class TestParserErrors:
         ])
         runner = _runner_from_map({
             (
-                'data_type:("plaso:parser_error" OR '
+                '"data_type":("plaso:parser_error" OR '
                 '"windows_event_log_warning")'
             ): df,
         })
@@ -304,7 +304,7 @@ class TestParserErrors:
         ])
         runner = _runner_from_map({
             (
-                'data_type:("plaso:parser_error" OR '
+                '"data_type":("plaso:parser_error" OR '
                 '"windows_event_log_warning")'
             ): df,
         })
@@ -324,9 +324,10 @@ class TestBrowserPrivateMode:
         }])
         runner = _runner_from_map({
             (
-                'message:("incognito" OR "private '
-                'browsing" OR "private window" OR '
-                '"inprivate")'
+                # Substrings: TSQ field:value is a whole-value match.
+                '"message":*incognito* OR '
+                '"message":/private browsing/i OR '
+                '"message":/private window/i OR "message":*inprivate*'
             ): df,
         })
         signals = detect_browser_private_mode(
@@ -354,9 +355,9 @@ class TestTimestampAnomalies:
         ])
         runner = _runner_from_map({
             (
-                'data_type:"fs:stat:ntfs" AND '
-                'attribute_type:"STANDARD_INFORMATION" AND '
-                'timestomp:true'
+                '"data_type":"fs:stat:ntfs" AND '
+                '"attribute_type":"STANDARD_INFORMATION" AND '
+                '"timestomp":true'
             ): df,
         })
         schema = _schema(sources=('fs:stat:ntfs',))
@@ -386,8 +387,8 @@ class TestScanner:
         }])
         runner = _runner_from_map({
             (
-                'event_identifier:(1102 OR 104) AND '
-                'data_type:"windows:evtx:record"'
+                '"event_identifier":(1102 OR 104) AND '
+                '"data_type":"windows:evtx:record"'
             ): df,
         })
         config = AntiForensicsConfig(
@@ -415,8 +416,8 @@ class TestScanner:
         ])
         runner = _runner_from_map({
             (
-                'event_identifier:(1102 OR 104) AND '
-                'data_type:"windows:evtx:record"'
+                '"event_identifier":(1102 OR 104) AND '
+                '"data_type":"windows:evtx:record"'
             ): df,
         })
         config = AntiForensicsConfig(

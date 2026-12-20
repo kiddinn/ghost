@@ -65,7 +65,7 @@ def _default_session_cache_base() -> Path:
 
 
 def new_session_cache_dir(
-    sketch_id: int,
+    sketch_id: str,
     base_dir: Path | None = None,
 ) -> Path:
     """Create and return a fresh session cache directory.
@@ -76,7 +76,7 @@ def new_session_cache_dir(
     the directory when the session ends.
 
     Args:
-        sketch_id (int): Timesketch sketch ID, included
+        sketch_id (str): Timesketch sketch ID, included
             in the directory name for easy identification.
         base_dir: Optional override for the parent directory.
             Defaults to ``user_data_dir() / 'cache'``.
@@ -89,7 +89,7 @@ def new_session_cache_dir(
         '%Y%m%d_%H%M%S'
     )
     parent = base_dir or _default_session_cache_base()
-    cache_dir = parent / 'session_{0:s}_{1:d}'.format(
+    cache_dir = parent / 'session_{0:s}_{1!s}'.format(
         timestamp, sketch_id,
     )
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +100,7 @@ SESSION_STATE_FILENAME = 'graph_state.db'
 
 
 def find_latest_session(
-    sketch_id: int,
+    sketch_id: str,
     base_dir: Path | None = None,
 ) -> Path | None:
     """Return the newest session directory for a sketch with saved state.
@@ -110,7 +110,7 @@ def find_latest_session(
     skipped.
 
     Args:
-        sketch_id (int): Timesketch sketch ID.
+        sketch_id (str): Timesketch sketch ID.
         base_dir: Optional override for the parent directory.
             Defaults to ``user_data_dir() / 'cache'``.
 
@@ -120,7 +120,7 @@ def find_latest_session(
     cache_base = base_dir or _default_session_cache_base()
     if not cache_base.exists():
         return None
-    suffix = '_{0:d}'.format(sketch_id)
+    suffix = '_{0!s}'.format(sketch_id)
     candidates = sorted(
         (
             session_dir for session_dir in cache_base.iterdir()
@@ -131,6 +131,16 @@ def find_latest_session(
         key=lambda d: d.name, reverse=True,
     )
     return candidates[0] if candidates else None
+
+
+def last_job_path(sketch_id: str, base_dir: Path | None = None) -> Path:
+    """Where the summary of the sketch's last investigation is kept.
+
+    Older Timesketch stored it as a sketch attribute; the current
+    server has no attributes, so it lives in Ghost's data folder.
+    """
+    parent = base_dir or user_data_dir() / 'last_jobs'
+    return parent / '{0!s}.json'.format(sketch_id)
 
 
 def feedback_path() -> Path:

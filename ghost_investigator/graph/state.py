@@ -47,6 +47,7 @@ from ghost_investigator.sigs.assessment import (
     IterationSummary,
 )
 from ghost_investigator.sigs.common_models import (
+    SketchId,
     EntityRef,
 )
 from ghost_investigator.sigs.data_requirements import (
@@ -129,7 +130,7 @@ class GraphState(pydantic.BaseModel):
     )
 
     question: str
-    sketch_id: int
+    sketch_id: SketchId
 
     schema: SchemaSummary | None = None
     plan: InvestigationPlan | None = None
@@ -915,7 +916,7 @@ InvestigationState = GraphState
 class InvestigationResult:
     """Immutable result returned after the investigation completes."""
 
-    sketch_id: int
+    sketch_id: str
     question: str
     schema: 'SchemaSummary | None'
     plan: 'InvestigationPlan | None'
@@ -1017,7 +1018,7 @@ class QuickAnswerResult:
     inside the same JSON output stream.
     """
 
-    sketch_id: int
+    sketch_id: str
     question: str
     answer: str
     confidence: float

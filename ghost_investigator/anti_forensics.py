@@ -505,7 +505,9 @@ def detect_browser_private_mode(
     spec = QuerySpec(
         query_type=QueryType.SEARCH,
         query_string=backends.compile_filter(
-            filters.any_of('message', list(_BROWSER_PRIVATE_KEYWORDS)),
+            # Substring matches: the marker is part of a longer message.
+            filters.either(*(filters.text(keyword, 'message')
+                             for keyword in _BROWSER_PRIVATE_KEYWORDS)),
         ),
         return_fields=[
             'datetime', 'data_type', 'message',

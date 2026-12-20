@@ -354,7 +354,7 @@ class TestCheckpointRoundTrip:
         restored = GraphState.from_checkpoint_dict(data)
 
         assert restored.question == 'test'
-        assert restored.sketch_id == 1
+        assert restored.sketch_id == '1'  # Int ids load as text.
         assert restored.schema is None
         assert restored.plan is None
         assert restored.findings == []

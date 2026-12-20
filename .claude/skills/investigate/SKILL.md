@@ -21,11 +21,11 @@ Extract:
 Accept either slash-command form or conversational form:
 
 ```
-/investigate --sketch 42 Were there lateral movement events?
+/investigate --sketch AB12CD34EF Were there lateral movement events?
 ```
 
 ```
-investigate sketch 42 for lateral movement
+investigate sketch AB12CD34EF for lateral movement
 ```
 
 ## Step 2 — Run the CLI
@@ -57,7 +57,7 @@ Schema:
 ```jsonc
 {
   "kind": "quick_answer",
-  "sketch_id": int,
+  "sketch_id": str,
   "question": str,
   "answer": str,                            // one or two sentences, or "Insufficient evidence"
   "confidence": float,                      // 0.0–1.0
@@ -93,7 +93,7 @@ The investigation JSON has a fixed three-section schema:
 
 ```jsonc
 {
-  "sketch_id": int,
+  "sketch_id": str,
   "is_complete": bool,
   "iterations_used": int,
   "overview": {
@@ -182,7 +182,7 @@ A full investigation takes minutes. To let the analyst steer it, start the Step 
 ## Step 5 — Edge cases
 
 - **No sketch ID**: ask the analyst.
-- **Authentication error**: surface the error verbatim; suggest checking `~/.timesketchrc` or `--host/--username/--password`.
+- **Authentication error**: surface the error verbatim; suggest checking `TIMESKETCH_API_KEY` and `TIMESKETCH_SERVER_URL` (or `--server`).
 - **Empty `investigation` array**: the decomposer produced no sub-questions. The CLI still returns valid JSON; `overall_outcome` will be `"open"` and `executive_summary` should explain why. Render that — do not say "investigation failed".
 - **All hypotheses INCONCLUSIVE**: the sketch lacked the data needed to test the hypotheses. Surface each `INCONCLUSIVE` outcome's rationale and the `data_gap_notes` from the matching Details entry; tell the analyst what to ingest to close the gap.
 - **JSON parse error**: show stderr and the first 500 characters of stdout for debugging; do not hallucinate a fake result.
@@ -191,14 +191,14 @@ A full investigation takes minutes. To let the analyst steer it, start the Step 
 ## Example session
 
 ```
-User: investigate sketch 42 for lateral movement
-Claude: [runs ghost --sketch-id 42 --question "Were there lateral movement events?" --json-output --quiet]
+User: investigate sketch AB12CD34EF for lateral movement
+Claude: [runs ghost --sketch-id AB12CD34EF --question "Were there lateral movement events?" --json-output --quiet]
         [parses JSON, shows the Overview line + three Investigation entries:
          Q1: PROVED — RDP session from 10.0.0.5 to DC-01 (confidence 90%)
          Q2: PROVED — Cached creds reused on three hosts (confidence 75%)
          Q3: INCONCLUSIVE — SMB enumeration not testable (Sysmon missing)
          Surfaces saved-search view names on request.]
 User: dig deeper into the RDP session — who authenticated?
-Claude: [runs ghost --sketch-id 42 --question "Who authenticated the RDP session from 10.0.0.5 to DC-01?" --resume --json-output --quiet]
+Claude: [runs ghost --sketch-id AB12CD34EF --question "Who authenticated the RDP session from 10.0.0.5 to DC-01?" --resume --json-output --quiet]
         [renders the follow-up result]
 ```

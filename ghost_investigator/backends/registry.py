@@ -30,7 +30,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BACKEND = 'opensearch'
+DEFAULT_BACKEND = 'timesketch'
 
 _FACTORIES: dict[str, collections.abc.Callable[..., Any]] = {}
 
@@ -108,6 +108,15 @@ def active_dialect():
         current = dialect_for(DEFAULT_BACKEND)
         _ACTIVE_DIALECT.set(current)
     return current
+
+
+def activate(dialect) -> None:
+    """Make ``dialect`` active in the current context from now on.
+
+    For entry points that build a backend and then run code-built
+    queries; ``using_dialect`` is the scoped form.
+    """
+    _ACTIVE_DIALECT.set(dialect)
 
 
 @contextlib.contextmanager

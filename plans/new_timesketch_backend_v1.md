@@ -108,6 +108,35 @@ Stage 3 notes:
   unquoted field names) and `hygiene.repair_spec` (structure, balance,
   unknown fields fuzzy-fixed or dropped).
 
+Stage 4 notes:
+
+- Connect with `backends.timesketch.connect(sketch_id, server, key)`,
+  which returns a `Sketch` (public id, name, client); `make_tools`
+  builds a `TimesketchBackend` from it and activates the TSQ dialect.
+  Legacy `timesketch_api_client` sketches still route to OpenSearch
+  until stage 5. `registry.DEFAULT_BACKEND` is `timesketch`.
+- CLI: `--sketch-id` is the 10-character public id (integers are
+  rejected with a hint); `--server` (alias `--host`), else
+  `TIMESKETCH_SERVER_URL`, else `timesketch.server_url`. The API key
+  comes only from `TIMESKETCH_API_KEY`; `timesketch.api_key` in the
+  YAML is refused so keys stay out of shared config files.
+  `--username/--password` and `~/.timesketchrc` are gone.
+- `sketch_id` is text everywhere (`SketchId` coerces old int state);
+  `openrelik.folders` keys are sketch ids as text.
+- The run summary (`investigator_last_job`) is written to
+  `<data dir>/last_jobs/<sketch_id>.json`.
+- `--report story` (the default) prints the markdown report when the
+  server has no stories.
+- `compile_tsq` renders `tag`/`label` filters with the `tag:` keyword
+  (`"tag":` would be an attribute); `__ts_star` becomes `is:starred`.
+- Anti-forensics' private-browsing detector used an exact match on
+  `message`; it is a substring match now (an exact match never hits
+  on TSQ).
+- CraftQuery's prompt no longer teaches Lucene; the syntax comes from
+  the active dialect's `reference()`.
+- Tests: an autouse fixture resets the active dialect per test; the
+  `lucene_dialect` fixture pins OpenSearch-era tests until stage 5.
+
 ## Ghost coupling found (pre-port)
 
 - `backends/base.py` already defines `SearchBackend`/`QueryDialect`

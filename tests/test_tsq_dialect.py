@@ -26,6 +26,9 @@ from ghost_investigator.backends.timesketch import dialect as tsq
 
 COMPILED = [
     (f.MatchAll(), '*'),
+    # Tags are annotations (the tag: keyword), not attributes.
+    (f.eq('tag', 'ai-inv-crucial'), 'tag:"ai-inv-crucial"'),
+    (f.any_of('label', ['x', '__ts_star']), '(tag:"x" OR is:starred)'),
     (f.eq('data_type', 'windows:evtx:record'),
      '"data_type":"windows:evtx:record"'),
     (f.eq('event_identifier', 4624), '"event_identifier":4624'),

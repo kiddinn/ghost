@@ -96,6 +96,19 @@ def _group(expr: filters.FilterExpr) -> str:
     return text
 
 
+# Tags (and Ghost's labels, which this server stores as tags) are
+# annotations, matched with the ``tag:`` keyword. A quoted ``"tag":``
+# would look for an event attribute instead.
+_ANNOTATIONS = frozenset({'tag', 'label'})
+STAR_LABEL = '__ts_star'
+
+
+def _annotation(value) -> str:
+    if str(value) == STAR_LABEL:
+        return 'is:starred'
+    return 'tag:{0:s}'.format(quote(str(value)))
+
+
 def compile_tsq(expr: filters.FilterExpr) -> str:
     """Render a ``FilterExpr`` as TSQ search text.
 
@@ -105,8 +118,13 @@ def compile_tsq(expr: filters.FilterExpr) -> str:
     if isinstance(expr, filters.MatchAll):
         return '*'
     if isinstance(expr, filters.Eq):
+        if expr.field in _ANNOTATIONS:
+            return _annotation(expr.value)
         return '{0:s}:{1:s}'.format(field_name(expr.field), _value(expr.value))
     if isinstance(expr, filters.In):
+        if expr.field in _ANNOTATIONS:
+            return '({0:s})'.format(
+                ' OR '.join(_annotation(v) for v in expr.values))
         return '{0:s}:({1:s})'.format(
             field_name(expr.field),
             ' OR '.join(_value(v) for v in expr.values),

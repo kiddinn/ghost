@@ -25,7 +25,7 @@ from ghost_investigator.cli.hitl import _make_human_query_fn
 from ghost_investigator.cli.interactive import _run_interactive
 from ghost_investigator.cli.runner import _run_single
 from ghost_investigator.cli.setup import (
-    _build_api_client,
+    _connect,
     _make_progress_callback,
     _setup_logging,
 )
@@ -35,8 +35,11 @@ from ghost_investigator.cli.setup import (
 @click.option(
     '--sketch-id',
     required=True,
-    type=int,
-    help='Timesketch sketch ID to investigate.',
+    type=str,
+    help=(
+        'Sketch to investigate: the 10-character id after'
+        ' /sketches/ in its URL.'
+    ),
 )
 @click.option(
     '--question',
@@ -47,29 +50,15 @@ from ghost_investigator.cli.setup import (
     ),
 )
 @click.option(
+    '--server',
     '--host',
+    'server',
     default=None,
     help=(
-        'Timesketch server URL'
-        ' (e.g. https://ts.example.com). '
-        'Omit to use ~/.timesketchrc.'
-    ),
-)
-@click.option(
-    '--username',
-    default=None,
-    help=(
-        'Timesketch username.'
-        ' Omit to use ~/.timesketchrc.'
-    ),
-)
-@click.option(
-    '--password',
-    default=None,
-    hide_input=True,
-    help=(
-        'Timesketch password.'
-        ' Omit to use ~/.timesketchrc.'
+        'Timesketch server URL (e.g. https://ts.example.com).'
+        ' Defaults to TIMESKETCH_SERVER_URL, then'
+        ' timesketch.server_url in the config. The API key is'
+        ' read from TIMESKETCH_API_KEY.'
     ),
 )
 @click.option(
@@ -211,7 +200,8 @@ from ghost_investigator.cli.setup import (
     default=None,
     help=(
         'Output format(s); repeat to emit multiple.'
-        ' Default: story (save to Timesketch).'
+        ' Default: story (a Timesketch Story where the server'
+        ' has them; otherwise the markdown report).'
         ' Available: story, markdown, json, html.'
     ),
 )
@@ -292,11 +282,9 @@ from ghost_investigator.cli.setup import (
     ),
 )
 def main(
-    sketch_id: int,
+    sketch_id: str,
     question: str | None,
-    host: str | None,
-    username: str | None,
-    password: str | None,
+    server: str | None,
     config_path: str | None,
     quiet: bool,
     verbose: bool,
@@ -322,13 +310,12 @@ def main(
     """Investigate a Timesketch sketch with AI agents.
 
     Connects to Timesketch, analyses the available timeline
-    data, labels matching events, and creates saved views for
-    each finding.  The investigation result is rendered by one
-    or more formatters selected via --report; the default is
-    "story", which saves a Timesketch Story to the sketch and
-    prints just a "Story saved to sketch N: <title>" pointer.
-    Use --report markdown / json / html for standalone output
-    that does not require Timesketch access to consume.
+    data and tags the events behind each finding. The result is
+    rendered by one or more formatters selected via --report;
+    the default, "story", prints the report as markdown (the
+    current Timesketch server has no stories). Use --report
+    markdown / json / html to choose, and --output to write a
+    file.
 
     When --question is omitted the tool enters interactive
     mode: you can ask follow-up questions one after another
@@ -337,19 +324,21 @@ def main(
 
     \b
     Examples:
-      # Single question, credentials from ~/.timesketchrc
-      ghost --sketch-id 42 \\
-          --question "Were there any lateral movement?"
-
-      # Interactive session with explicit credentials
-      ghost --sketch-id 42 \\
-          --host https://ts.corp.example.com \\
-          --username analyst
-
-      # Non-interactive with custom model config
-      ghost --sketch-id 42 \\
+      export TIMESKETCH_SERVER_URL=https://ts.corp.example.com
+      export TIMESKETCH_API_KEY=...   # from your Timesketch profile
+    \b
+      # Single question
+      ghost --sketch-id AB12CD34EF \\
+          --question "Was there any lateral movement?"
+    \b
+      # Interactive session
+      ghost --sketch-id AB12CD34EF
+    \b
+      # Custom model config, markdown report to a file
+      ghost --sketch-id AB12CD34EF \\
           --question "Identify persistence mechanisms." \\
-          --config ~/my_investigator_config.yaml
+          --config ~/my_investigator_config.yaml \\
+          --report markdown --output report.md
     """
     _setup_logging(verbose, json_logs=json_logs)
 
@@ -361,23 +350,14 @@ def main(
         return
 
     try:
-        api_client = _build_api_client(
-            host, username, password,
-        )
-    except (ValueError, RuntimeError, OSError) as exception:
+        sketch = _connect(sketch_id, server, config_path)
+    except ValueError as exception:
+        click.echo('Error: {0!s}'.format(exception), err=True)
+        sys.exit(2)
+    except (RuntimeError, OSError) as exception:
         click.echo(
-            'Error connecting to Timesketch:'
-            ' {0!s}'.format(exception),
-            err=True,
-        )
-        sys.exit(1)
-
-    try:
-        sketch = api_client.get_sketch(sketch_id)
-    except (ValueError, RuntimeError) as exception:
-        click.echo(
-            'Error fetching sketch {0:d}:'
-            ' {1!s}'.format(sketch_id, exception),
+            'Error opening sketch {0!s}: {1!s}'.format(
+                sketch_id, exception),
             err=True,
         )
         sys.exit(1)
@@ -483,7 +463,7 @@ def main(
 
 
 def _session_command(
-    sketch_id: int,
+    sketch_id: str,
     config_path: str | None,
     hints: list[str],
     side_question: str | None,
@@ -501,7 +481,7 @@ def _session_command(
     )
     if session is None:
         click.echo(
-            'No running investigation found for sketch {0:d}.'.format(
+            'No running investigation found for sketch {0!s}.'.format(
                 sketch_id),
             err=True,
         )

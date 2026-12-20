@@ -84,6 +84,7 @@ from ghost_investigator.llm_cache import (
     LLMResponseCache,
 )
 from ghost_investigator.paths import (
+    last_job_path,
     new_session_cache_dir,
     resolve_persistence_path,
     user_data_dir,
@@ -134,18 +135,31 @@ def make_tools(
     cache_dir: Path | None = None,
     save_artifacts: bool = True,
 ) -> SketchTools:
-    """The ``SketchTools`` for ``sketch`` on the configured backend."""
+    """The ``SketchTools`` for ``sketch``.
+
+    ``sketch`` is a ``backends.timesketch.Sketch`` (the rewritten
+    server). Objects from the legacy ``timesketch_api_client`` still
+    run on the OpenSearch backend until it is removed.
+    """
     # pylint: disable-next=import-outside-toplevel
-    from ghost_investigator.backends.opensearch.tools import (
-        TimesketchTools,
-    )
-    client = TimesketchTools(
-        config=config, sketch=sketch, cache_dir=cache_dir,
-        save_artifacts=save_artifacts,
-    )
+    from ghost_investigator.backends.timesketch.sketch import Sketch
+    if isinstance(sketch, Sketch):
+        backend = sketch.backend()
+    else:
+        # pylint: disable-next=import-outside-toplevel
+        from ghost_investigator.backends.opensearch.tools import (
+            TimesketchTools,
+        )
+        client = TimesketchTools(
+            config=config, sketch=sketch, cache_dir=cache_dir,
+            save_artifacts=save_artifacts,
+        )
+        backend = backend_registry.create('opensearch', tools=client)
+    # Code-built queries (FilterExprs) compile to this backend's dialect.
+    backend_registry.activate(backend.dialect)
     return SketchTools(
-        backend_registry.create('opensearch', tools=client),
-        config, cache_dir=cache_dir, save_artifacts=save_artifacts,
+        backend, config, cache_dir=cache_dir,
+        save_artifacts=save_artifacts,
     )
 
 
@@ -236,13 +250,12 @@ def run_investigation(
 ) -> InvestigationResult:
     """Run a full investigation against a Timesketch sketch.
 
-    All communication with Timesketch goes through the API
-    client.  No direct database or OpenSearch access is
-    performed.
+    All communication with Timesketch goes through its REST
+    API; there is no direct database access.
 
     Args:
         sketch (object): A configured
-            timesketch_api_client.sketch.Sketch instance.
+            ``backends.timesketch.Sketch`` (see ``sketch.connect``).
         question (str): The forensic investigation question
             to answer.
         config_path (str | None): Path to a YAML
@@ -401,7 +414,7 @@ def run_investigation(
 def _dispatch_investigation(
     *,
     question: str,
-    sketch_id: int,
+    sketch_id: str,
     config: InvestigatorConfig,
     module_factory: ModuleFactory,
     ts_tools: 'SketchTools',
@@ -460,7 +473,7 @@ def _dispatch_investigation(
     )
 
     logger.info(
-        'Starting investigation %s for sketch %d: %r',
+        'Starting investigation %s for sketch %s: %r',
         investigation_id, sketch_id, question,
     )
 
@@ -503,7 +516,7 @@ def _dispatch_investigation(
 
 def _build_initial_graph_state(
     question: str,
-    sketch_id: int,
+    sketch_id: str,
     previous_result: InvestigationResult | None,
     resumed_state: object | None,
     case_context: object | None = None,
@@ -632,34 +645,35 @@ def _save_resume_state(
     ts_tools: SketchTools,
     result: InvestigationResult,
 ) -> None:
-    """Persist the ``investigator_last_job`` sketch attribute.
+    """Record a summary of this run for ``--resume``.
 
-    Lets ``--resume`` pick up where a prior run left off. Used
-    to live inside ``_save_results`` alongside the Story write;
-    after the v2 report-formatter refactor the Story write
-    belongs to ``cli/formatters/story.py`` and this function
-    handles only the resume-state attribute.
+    Written to Ghost's data folder (``paths.last_job_path``); the
+    current Timesketch server has no sketch attributes to hold it.
     """
-    job_record = json.dumps(
-        {
-            'question': result.question,
-            'is_complete': (
-                result.assessment.is_complete
-                if result.assessment
-                else False
-            ),
-            'confidence': (
-                result.assessment.confidence
-                if result.assessment
-                else 0.0
-            ),
-            'iterations': result.iterations_used,
-            'findings_count': len(result.findings),
-        }
-    )
-    ts_tools.save_attribute(
-        name='investigator_last_job', value=job_record
-    )
+    del ts_tools  # Kept for callers; nothing is written to the sketch.
+    job_record = {
+        'question': result.question,
+        'is_complete': (
+            result.assessment.is_complete
+            if result.assessment
+            else False
+        ),
+        'confidence': (
+            result.assessment.confidence
+            if result.assessment
+            else 0.0
+        ),
+        'iterations': result.iterations_used,
+        'findings_count': len(result.findings),
+        'finished_at': datetime.datetime.now().isoformat(),
+    }
+    path = last_job_path(result.sketch_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(job_record, indent=2), encoding='utf-8')
+    except OSError as exception:
+        logger.warning('Could not save the run summary to %s: %s',
+                       path, exception)
 
 
 def save_results_after(
@@ -950,7 +964,7 @@ def run_request(
 def _resolve_openrelik_folder_id(
     *,
     cfg,
-    sketch_id: int | None,
+    sketch_id: str | None,
     folder_override: int | None,
     human_query_fn: HumanQueryFn | None,
 ) -> int | None:
@@ -976,8 +990,10 @@ def _resolve_openrelik_folder_id(
     if folder_override is not None:
         return int(folder_override)
     if sketch_id is not None and cfg.folders:
-        if sketch_id in cfg.folders:
-            return int(cfg.folders[sketch_id])
+        # Keys are sketch ids as text; tolerate ints from code.
+        folders = {str(k): v for k, v in cfg.folders.items()}
+        if str(sketch_id) in folders:
+            return int(folders[str(sketch_id)])
     if human_query_fn is None:
         return None
     situation = (
@@ -1015,7 +1031,7 @@ def _maybe_build_openrelik_tools(
     config: InvestigatorConfig,
     enable_flag: bool,
     cache_dir,
-    sketch_id: int | None = None,
+    sketch_id: str | None = None,
     folder_override: int | None = None,
     human_query_fn: HumanQueryFn | None = None,
 ):

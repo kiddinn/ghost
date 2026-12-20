@@ -113,6 +113,16 @@ class FakeServer:
                 headers.get('x-timesketch-access-token') != ACCESS_TOKEN):
             return FakeResponse(401, {'detail': 'Not authenticated'})
         base = '/api/v1/sketches/' + SKETCH
+        if path == base + '/' and method == 'GET':
+            return FakeResponse(200, {
+                'id': SKETCH, 'display_name': 'Test sketch',
+                'description': 'A sketch for tests',
+                'timelines': 1, 'events': len(self.events),
+                'user': {'username': 'analyst'}, 'role': 'owner',
+                'user_roles': None, 'group_roles': None,
+            })
+        if path.startswith('/api/v1/sketches/') and path.count('/') == 5:
+            return FakeResponse(404, {'detail': 'Sketch not found'})
         if path == base + '/events/' and method == 'GET':
             return self._search(params)
         if path == base + '/events/count':

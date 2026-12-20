@@ -62,7 +62,7 @@ def test_library_renders_filter_templates():
     library._load()
     rendered = {t.name: t.query_string for t in library._templates}
     assert rendered['phishing_email_attachment'].startswith(
-        'data_type:("macos:quarantine" OR')
+        '"data_type":("macos:quarantine" OR')
 
 
 def test_sigma_template_attribution():

@@ -76,6 +76,9 @@ from ghost_investigator.backends.opensearch.hygiene import (  # noqa: E402
     _warn_or_clause_cap,
 )
 
+# These cover the Lucene repair path; TSQ's is in test_tsq_hygiene.py.
+pytestmark = pytest.mark.usefixtures('lucene_dialect')
+
 _FIELDS = ['datetime', 'message', 'timestamp_desc']
 
 

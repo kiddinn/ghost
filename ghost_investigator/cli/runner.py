@@ -72,7 +72,7 @@ def _run_single(
             Timesketch during execution.
     """
     click.echo(
-        'Investigating sketch {0:d}:'
+        'Investigating sketch {0!s}:'
         ' {1!r}'.format(sketch.id, question),
         err=True,
     )

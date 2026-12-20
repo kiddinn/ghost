@@ -180,10 +180,11 @@ class QuerySpec(pydantic.BaseModel):
             'query_reference). For search it selects the events; '
             'for aggregation types it filters which events are '
             'aggregated (null or "*" aggregates every event). '
-            'Use field:(v1 OR v2 OR v3) for multi-value matching. '
-            'Examples: "event_identifier:4624", '
-            '"username:admin AND event_identifier:4625", '
-            '"key_path:(UserAssist OR MuiCache OR RecentDocs)". '
+            'No pipe stages. Use "field":("v1" OR "v2") for '
+            'multi-value matching. Examples (TSQ): '
+            '\'"event_identifier":4624\', '
+            '\'"username":"admin" AND "event_identifier":4625\', '
+            '\'"key_path":(*UserAssist* OR *MuiCache*)\'. '
             'Limit OR clauses to ~15 values max.'
         ),
     )
@@ -213,9 +214,9 @@ class QuerySpec(pydantic.BaseModel):
             '"START,END" (e.g. '
             '"2024-01-01T00:00:00,'
             '2024-01-31T23:59:59"). '
-            'When set, the executor injects a '
-            'DateRangeChip so you do not need to '
-            'embed the range in query_string. '
+            'When set, the executor adds the range '
+            'to the query, so do not also put it in '
+            'query_string. '
             'Use * for open-ended bounds '
             '(e.g. "2024-03-01T00:00:00,*").'
         ),
@@ -375,58 +376,29 @@ class ConsultCaseKnowledge(dspy.Signature):
 class CraftQuery(dspy.Signature):
     """Craft a search or aggregation for a forensic sub-question.
 
+    Write query_string in the language query_reference
+    describes, and follow its syntax exactly: it lists
+    habits from other query languages that run but match
+    the wrong events.
+
     SEARCH type rules (STRICT):
     - ALWAYS use query_string; leave aggregation null.
-    - Use Lucene syntax:
-      field:(value1 OR value2 OR value3)
-    - For multi-value matching use parentheses, NOT
-      bool/should with term lists.
-    - Good: 'key_path:(UserAssist OR MuiCache OR
-      RecentDocs)'
-    - Good: 'message:(VeraCrypt OR TrueCrypt OR
-      BitLocker) AND data_type:winreg*'
-    - Keep the expression focused: at most 8 OR
-      alternatives per clause.
-
-    Forbidden shapes (these blow up server-side):
-    - UNSCOPED ALTERNATIONS. Every alternative inside a
-      parenthesised OR group MUST carry a ``field:``
-      prefix, OR the group itself must follow a
-      ``field:`` prefix that scopes it. Without scope,
-      Lucene applies each alternative across every
-      indexed field, multiplying the clause count by
-      field cardinality and tripping the server's
-      1024-clause cap on Timesketch sketches.
-      Bad:  ``message:"X" AND ("a" OR "b" OR "c")``
-      Good: ``message:"X" AND message:("a" OR "b" OR
-            "c")``
-      Good: ``message:"X" AND (message:"a" OR
-            username:"b")``
-    - LONG HYPHEN/DOT-RICH PHRASES IN UNSCOPED
-      POSITION. A quoted phrase like
-      ``"S-1-5-21-1234567890-..."`` tokenizes on every
-      ``-`` into one clause per token (an 8-hyphen SID
-      is 9 clauses, not 1). When such a phrase appears
-      unscoped, the per-field multiplier above
-      multiplies the per-token expansion. Prefer
-      specific scoping: ``username:"BillyBob"`` or
-      ``message:"S-1-5-21-..."`` over free-text use.
-
-    Mechanics rules:
-    - NO leading wildcards anywhere: field:*term and
-      (*term are both invalid.
-      Only suffix wildcards are allowed: term*
-      (e.g. data_type:winreg*)
-    - For file extension searches use a quoted suffix:
-      message:".tc" not filename:*.tc
-    - data_type values containing colons MUST be quoted:
-      data_type:("windows:evtx:record" OR
-      "windows:prefetch")
-    - Process/file names containing dots should be
-      quoted: message:"truecrypt.sys"
+    - Search text only: no ``|`` pipe stages. Counts and
+      groupings go in an aggregation type instead.
+    - For several values of one field, group them under
+      the field: "field":("a" OR "b" OR "c"). Keep it
+      focused: at most 8 alternatives per clause.
+    - Scope every term to a field when you know which
+      field holds it; a bare term searches every field
+      and matches far more than intended.
+    - Prefer exact matches on keyword-like fields
+      (data_type, event identifiers, usernames) and
+      substring matches on free text (message, command
+      lines, paths).
+    - Use only field names from available_fields.
     - Set time_window when the question implies a
-      specific period — the executor will inject the
-      range filter for you.
+      specific period; the executor adds the range for
+      you, so do not repeat it in query_string.
 
     Aggregation type rules (terms_aggregation,
     date_histogram, composite_aggregation, distinct_count):
@@ -439,10 +411,6 @@ class CraftQuery(dspy.Signature):
       composite_aggregation: counts per combination of
       2-3 fields. distinct_count: how many distinct
       values one field has.
-
-    Consult query_reference for the full Timesketch
-    query syntax: date ranges, regex, tags, labels,
-    cross-timeline filters, proximity, and negation.
 
     Use platform_context and memory_hints to target the
     most relevant event types, fields, artifact
@@ -480,7 +448,7 @@ class CraftQuery(dspy.Signature):
             'Relevant forensic artifacts from '
             'investigation memory: artifact '
             'names, forensic descriptions, and example '
-            'OpenSearch queries proven '
+            'queries proven '
             'useful in prior investigations. Empty '
             'string if no hints available.'
         )
@@ -525,11 +493,10 @@ class CraftQuery(dspy.Signature):
     )
     query_reference: str = dspy.InputField(
         desc=(
-            'Timesketch query syntax reference: '
-            'supported Lucene features including date '
-            'ranges, regex, tags, labels, cross-timeline '
-            'filters, proximity, and negation. Use these '
-            'capabilities when they fit the sub-question.'
+            'The sketch query language: syntax, traps '
+            'that silently match the wrong events, '
+            'ranges, regex, tags, and negation. Follow '
+            'it exactly.'
         )
     )
     query_templates: str = dspy.InputField(

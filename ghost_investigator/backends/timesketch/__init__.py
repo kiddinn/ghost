@@ -23,8 +23,9 @@ from ghost_investigator.backends.timesketch.dialect import (
     TsqDialect,
     compile_tsq,
 )
+from ghost_investigator.backends.timesketch.sketch import Sketch, connect
 
 __all__ = [
-    'ApiError', 'AuthError', 'Client', 'TimesketchBackend', 'TsqDialect',
-    'compile_tsq',
+    'ApiError', 'AuthError', 'Client', 'Sketch', 'TimesketchBackend',
+    'TsqDialect', 'compile_tsq', 'connect',
 ]

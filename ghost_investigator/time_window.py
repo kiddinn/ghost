@@ -76,7 +76,7 @@ def fetch_time_window(
         center: ISO-8601 anchor timestamp.
         before_minutes: Minutes of window before ``center``.
         after_minutes: Minutes of window after ``center``.
-        query: Lucene filter (default ``*`` -- all events).
+        query: Filter in the sketch query language (default ``*``).
         return_fields: Fields to retrieve; defaults to
             ``datetime``/``message``/``data_type``.
 

@@ -789,3 +789,37 @@ def _make_finding(
         attempted_queries=attempted_queries or [],
         data_gap_notes=data_gap_notes,
     )
+
+
+# ---------------------------------------------------------------------
+# Active query dialect.
+# ---------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _fresh_active_dialect():
+    """Each test starts on the default dialect.
+
+    ``make_tools`` activates its backend's dialect for the rest of the
+    context; without this, one test's backend would decide how the
+    next test's code-built queries compile.
+    """
+    # pylint: disable-next=import-outside-toplevel
+    from ghost_investigator.backends import registry
+    # pylint: disable-next=protected-access
+    token = registry._ACTIVE_DIALECT.set(None)
+    yield
+    # pylint: disable-next=protected-access
+    registry._ACTIVE_DIALECT.reset(token)
+
+
+@pytest.fixture
+def lucene_dialect():
+    """Compile code-built queries to Lucene (OpenSearch-era tests)."""
+    # pylint: disable-next=import-outside-toplevel
+    from ghost_investigator import backends
+    with backends.using_dialect(
+            backends.registry.dialect_for('opensearch')) as dialect:
+        yield dialect

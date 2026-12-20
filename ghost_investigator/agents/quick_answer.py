@@ -167,7 +167,7 @@ class QuickAnswerAgent(BaseInvestigatorAgent):
         ts_tools: 'SketchTools',
         pd_tools: 'PandasTools',
         query_expert: 'QueryExpertAgent',
-        sketch_id: int,
+        sketch_id: str,
         sketch_context: 'SketchContextAgent | None' = None,
         memory: 'MemoryAgent | None' = None,
         save_artifacts: bool = False,

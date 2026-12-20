@@ -11,13 +11,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Setup helpers for the CLI: logging, API client, progress."""
+"""Setup helpers for the CLI: logging, connection, progress."""
 from __future__ import annotations
 
 import logging
 
 import click
-from timesketch_api_client import config as ts_config
 
 
 def _setup_logging(
@@ -34,38 +33,37 @@ def _setup_logging(
     )
 
 
-def _build_api_client(
-    host: str | None,
-    username: str | None,
-    password: str | None,
+def _connect(
+    sketch_id: str,
+    server: str | None,
+    config_path: str | None,
 ):
-    """Build and return an authenticated TimesketchApi client.
+    """Open the sketch on the Timesketch server.
 
-    Falls back to ~/.timesketchrc when credentials are not
-    supplied.
-
-    Args:
-        host (str | None): Optional Timesketch server URL.
-        username (str | None): Optional username.
-        password (str | None): Optional password.
+    The server comes from ``--server``, then ``TIMESKETCH_SERVER_URL``,
+    then ``timesketch.server_url`` in the config. The API key comes
+    from ``TIMESKETCH_API_KEY``.
 
     Returns:
-        Authenticated timesketch_api_client.client.TimesketchApi
-        instance.
+        A ``backends.timesketch.Sketch``.
+
+    Raises:
+        ValueError: When something needed is missing or malformed.
+        base.BackendError: When the server refuses or is unreachable.
     """
-    if host and username and password:
-        # pylint: disable=import-outside-toplevel
-        from timesketch_api_client import (
-            client as ts_client,
-        )
+    # pylint: disable=import-outside-toplevel
+    import os
 
-        return ts_client.TimesketchApi(
-            host_uri=host,
-            username=username,
-            password=password,
-        )
+    from ghost_investigator.backends.timesketch import sketch as ts_sketch
+    from ghost_investigator.config import load_config
 
-    return ts_config.get_client()
+    settings = load_config(config_path).timesketch
+    server = (server or os.environ.get(ts_sketch.SERVER_ENV)
+              or settings.server_url)
+    return ts_sketch.connect(
+        sketch_id, server, ui_url=settings.ui_url,
+        verify=settings.verify_tls,
+    )
 
 
 def _make_progress_callback(quiet: bool):
