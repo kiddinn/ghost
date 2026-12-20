@@ -68,6 +68,27 @@ Annotations (per spec, not yet merged at f85e7f7):
   Ghost replaces saved views with a UI deep link (`?q=` on the events page)
   and keeps stories/attributes in its own report.
 
+Verified against upstream's own parser/compiler (stage 2):
+
+- An **unquoted** field name the sketch lacks silently becomes free text
+  for the literal `name:value` (`event_identifier:4624` →
+  `LIKE '%event\_identifier:4624%'`). **Quoted** names (`"f":v`) are always
+  fields. Ghost's compiler quotes every field name.
+- `message:*a b*` parses but means `message:*a AND b*`. Substrings with
+  spaces/quotes/wildcards compile to `"f":/re2/i` (only `/` needs `\/`).
+- Equality on text values is case-insensitive whether or not the name is
+  quoted; `"f":="X"` is the case-sensitive form.
+- Output columns: `| top N f` → `[f, count]`; `count by bucket(timestamp,
+  1h) as bucket` → `[bucket, count]`; `stats agg as name` → `[name]`.
+  `| near` keeps `kind: events`; other stages return tables.
+- `columns=data_type` works on the paged search (it is a real column).
+- Upstream server needs Python >= 3.14 (deferred annotations).
+  `tests/test_tsq_upstream.py` re-runs every compiled/backend/reference
+  query through upstream's parser when `GHOST_TSQ_SERVER` (path to
+  `timesketch/server`) and `GHOST_TSQ_PYTHON` (a 3.14 venv with pydantic,
+  clickhouse-connect, sqlalchemy, fastapi) are set. Run it after every
+  upstream bump.
+
 ## Ghost coupling found (pre-port)
 
 - `backends/base.py` already defines `SearchBackend`/`QueryDialect`

@@ -128,7 +128,7 @@ _SAVE_PREVIOUS_PATTERNS = re.compile(
 )
 
 
-def _make_tools(
+def make_tools(
     config: InvestigatorConfig,
     sketch: object,
     cache_dir: Path | None = None,
@@ -337,7 +337,7 @@ def run_investigation(
         agents = AgentManager.create_default_agents(
             config, factory=factory,
         )
-        ts_tools = _make_tools(
+        ts_tools = make_tools(
             config=config,
             sketch=sketch,
             cache_dir=cache_dir,
@@ -682,7 +682,7 @@ def save_results_after(
     )
 
     config = load_config(config_path)
-    ts_tools = _make_tools(
+    ts_tools = make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=True,
@@ -720,7 +720,7 @@ def run_action(
     if config is None:
         config = load_config(config_path)
     factory = ModuleFactory(config)
-    ts_tools = _make_tools(
+    ts_tools = make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=True,
@@ -811,7 +811,7 @@ def run_quick_answer(
         )
 
     factory = ModuleFactory(config)
-    ts_tools = _make_tools(
+    ts_tools = make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=save_artifacts,

@@ -21,10 +21,8 @@ import click
 
 from ghost_investigator.cli import formatters
 from ghost_investigator.config import load_config
-from ghost_investigator.pipeline import run_request
-from ghost_investigator.backends.opensearch.tools import (
-    TimesketchTools,
-)
+from ghost_investigator.pipeline import make_tools, run_request
+from ghost_investigator.sketch_tools import SketchTools
 
 logger = logging.getLogger(
     'ghost_investigator.cli'
@@ -122,11 +120,11 @@ def _run_single(
 def _build_ts_tools_for_render(
     sketch,
     config_path: str | None,
-) -> TimesketchTools | None:
-    """Build a ``TimesketchTools`` for formatter-time use.
+) -> SketchTools | None:
+    """Build a ``SketchTools`` for formatter-time use.
 
     Formatters that re-query Timesketch (markdown / json / html)
-    or write a Story (story) need a live ``TimesketchTools``
+    or write a Story (story) need a live ``SketchTools``
     handle. Constructed lazily after the investigation so we
     don't carry one through the run-context plumbing.
 
@@ -135,14 +133,10 @@ def _build_ts_tools_for_render(
     """
     try:
         config = load_config(config_path)
-        return TimesketchTools(
-            config=config,
-            sketch=sketch,
-            save_artifacts=False,
-        )
+        return make_tools(config, sketch, save_artifacts=False)
     except (ValueError, RuntimeError, OSError) as exception:
         logger.warning(
-            'Could not build TimesketchTools for'
+            'Could not build SketchTools for'
             ' formatter use: %s',
             exception,
         )
@@ -154,7 +148,7 @@ def _dispatch_formats(
     *,
     report_formats: tuple[str, ...],
     sketch,
-    ts_tools: TimesketchTools | None,
+    ts_tools: SketchTools | None,
     path: str | None,
     event_sample_size: int,
 ) -> None:

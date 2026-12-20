@@ -61,9 +61,7 @@ if TYPE_CHECKING:
     from ghost_investigator.tools.pandas_tools import (
         PandasTools,
     )
-    from ghost_investigator.backends.opensearch.tools import (
-        TimesketchTools,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
 
 logger = logging.getLogger(
     'ghost_investigator.agents.quick_answer'
@@ -139,7 +137,7 @@ class QuickAnswerAgent(BaseInvestigatorAgent):
       - :class:`SketchContextAgent` and :class:`MemoryAgent` for
         zero-LLM cache recall.
       - :class:`QueryExpertAgent` for one crafted query (1 LLM).
-      - :class:`TimesketchTools.execute_query_raw` for the search.
+      - :class:`SketchTools.execute_query_raw` for the search.
       - :class:`PandasTools.summarize_results` for local summarisation.
       - :class:`AnswerQuickly` (via ``factory.answer_quickly``) for
         the final synthesis (1 LLM).
@@ -166,7 +164,7 @@ class QuickAnswerAgent(BaseInvestigatorAgent):
         self,
         question: str,
         schema: 'SchemaSummary',
-        ts_tools: 'TimesketchTools',
+        ts_tools: 'SketchTools',
         pd_tools: 'PandasTools',
         query_expert: 'QueryExpertAgent',
         sketch_id: int,

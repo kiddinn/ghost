@@ -270,3 +270,13 @@ class TestUnsupportedWrites:
         assert len(notes) == 2
         assert 'label events' in notes[0]
         assert 'save stories' in notes[1]
+
+
+def test_report_formatters_get_sketch_tools():
+    """Formatters re-query through ``search_events``; the CLI must hand
+    them a ``SketchTools``, not a backend-specific client."""
+    # pylint: disable-next=import-outside-toplevel
+    from unittest import mock
+    from ghost_investigator.cli import runner
+    tools = runner._build_ts_tools_for_render(mock.MagicMock(), None)
+    assert isinstance(tools, sketch_tools.SketchTools)

@@ -93,7 +93,7 @@ def _compact_field_stats(field_stats: dict) -> str:
 
     Args:
         field_stats (dict): Dict returned by
-            TimesketchTools.discover_fields().
+            SketchTools.discover_fields().
 
     Returns:
         Compact multi-line string summarising the sketch
@@ -208,7 +208,7 @@ class SchemaExplorerAgent(BaseInvestigatorAgent):
 
         Args:
             field_stats (dict): Dict returned by
-                TimesketchTools.discover_fields().
+                SketchTools.discover_fields().
             investigation_question (str): The main forensic
                 question to investigate.
 

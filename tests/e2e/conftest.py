@@ -209,7 +209,7 @@ def run_scenario(e2e_config):
             from ghost_investigator.tools.pandas_tools import (
                 PandasTools,
             )
-            from ghost_investigator.pipeline import _make_tools
+            from ghost_investigator.pipeline import make_tools
 
             factory = ModuleFactory(config)
             agents = AgentManager.create_agents(
@@ -223,7 +223,7 @@ def run_scenario(e2e_config):
                 ],
                 factory=factory,
             )
-            ts_tools = _make_tools(
+            ts_tools = make_tools(
                 config,
                 fake_sketch,
                 cache_dir=None,

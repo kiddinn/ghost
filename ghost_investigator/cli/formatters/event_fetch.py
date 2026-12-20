@@ -42,16 +42,14 @@ if TYPE_CHECKING:
     from ghost_investigator.sigs.common_models import (
         EvidenceRef,
     )
-    from ghost_investigator.backends.opensearch.tools import (
-        TimesketchTools,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
 
 
 logger = logging.getLogger(__name__)
 
 
 def fetch_events_for_ref(
-    ts_tools: 'TimesketchTools',
+    ts_tools: 'SketchTools',
     ref: 'EvidenceRef',
     sample_size: int,
 ) -> tuple[list[dict], str | None]:
@@ -61,7 +59,7 @@ def fetch_events_for_ref(
     returns up to ``sample_size`` raw event dicts.
 
     Args:
-        ts_tools: ``TimesketchTools`` for the authenticated
+        ts_tools: ``SketchTools`` for the authenticated
             sketch.
         ref: The ``EvidenceRef`` produced by the investigation.
             Its ``tag`` is the query key.

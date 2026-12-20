@@ -1,0 +1,276 @@
+# Copyright 2026 Kiddaland ehf. All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""HTTP client for the Timesketch REST API (``/api/v1``).
+
+Targets the rewritten Timesketch server (FastAPI + ClickHouse). Auth
+follows the upstream python client: the API key goes in
+``x-timesketch-refresh-token``; on a 401 the client fetches an access
+token from ``/auth/refresh`` and retries once with
+``x-timesketch-access-token``.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+from urllib.parse import quote
+
+import requests
+
+from ghost_investigator.backends import base
+
+logger = logging.getLogger(__name__)
+
+REFRESH_HEADER = 'x-timesketch-refresh-token'
+ACCESS_HEADER = 'x-timesketch-access-token'
+PAGE_LIMIT = 500
+_RETRY_STATUS = frozenset({429, 502, 503, 504})
+
+
+class ApiError(base.BackendError):
+    """A request the server answered with an error status.
+
+    Attributes:
+        status: HTTP status code.
+        message: The server's ``detail.message`` (or the body text).
+        span: ``(start, end)`` of a query syntax error, when given.
+    """
+
+    def __init__(
+        self, status: int, message: str,
+        span: tuple[int, int] | None = None,
+    ):
+        super().__init__('HTTP {0:d}: {1:s}'.format(status, message))
+        self.status = status
+        self.message = message
+        self.span = span
+
+
+class AuthError(ApiError):
+    """The API key was rejected or has expired."""
+
+
+class Client:
+    """Thin wrapper over ``requests`` for one Timesketch server."""
+
+    def __init__(
+        self,
+        server_url: str,
+        api_key: str,
+        *,
+        session: requests.Session | None = None,
+        timeout: float = 60.0,
+        max_retries: int = 3,
+        backoff: float = 1.0,
+        verify: bool | str = True,
+    ):
+        """Initialise.
+
+        Args:
+            server_url: Base URL, e.g. ``https://timesketch.example``.
+            api_key: A Timesketch API key.
+            session: Session to use (tests pass a fake).
+            timeout: Per-request timeout in seconds.
+            max_retries: Retries on connection errors and 429/5xx.
+            backoff: Base seconds for exponential backoff.
+            verify: TLS verification, as for ``requests``.
+        """
+        self.server_url = server_url.rstrip('/')
+        self.api_url = self.server_url + '/api/v1'
+        self._session = session or requests.Session()
+        self._session.headers[REFRESH_HEADER] = api_key
+        self._timeout = timeout
+        self._max_retries = max_retries
+        self._backoff = backoff
+        self._verify = verify
+
+    # -- transport ----------------------------------------------------
+
+    def request(
+        self, method: str, path: str, *,
+        params: dict | None = None, json: Any = None,
+    ) -> Any:
+        """Send a request to ``/api/v1<path>`` and return its JSON.
+
+        Raises:
+            AuthError: When the key is rejected.
+            ApiError: On any other error status.
+            base.BackendError: When the server cannot be reached.
+        """
+        url = self.api_url + path
+        response = self._send(method, url, params=params, json=json)
+        if response.status_code == 401:
+            self._refresh()
+            response = self._send(method, url, params=params, json=json)
+        if response.status_code >= 400:
+            raise _error(response)
+        if response.status_code == 204 or not response.content:
+            return None
+        return response.json()
+
+    def _send(self, method, url, **kwargs) -> requests.Response:
+        for attempt in range(self._max_retries + 1):
+            try:
+                response = self._session.request(
+                    method, url, timeout=self._timeout,
+                    verify=self._verify, **kwargs,
+                )
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                if attempt == self._max_retries:
+                    raise base.BackendError(
+                        'Timesketch unreachable: {0!s}'.format(exc),
+                    ) from exc
+                self._sleep(attempt, exc)
+                continue
+            if (response.status_code in _RETRY_STATUS
+                    and attempt < self._max_retries):
+                self._sleep(attempt, response.status_code)
+                continue
+            return response
+        raise AssertionError('unreachable')
+
+    def _sleep(self, attempt: int, reason: object) -> None:
+        wait = self._backoff * (2 ** attempt)
+        logger.warning('Timesketch request failed (%s); retrying in %.1fs.',
+                       reason, wait)
+        time.sleep(wait)
+
+    def _refresh(self) -> None:
+        response = self._send('GET', self.server_url + '/auth/refresh')
+        token = None
+        if response.status_code < 400:
+            token = (response.json() or {}).get('new_access_token')
+        if not token:
+            raise AuthError(401, 'Timesketch API key rejected or expired')
+        self._session.headers[ACCESS_HEADER] = token
+
+    # -- sketches -----------------------------------------------------
+
+    def me(self) -> dict:
+        """The authenticated user."""
+        return self.request('GET', '/users/me/')
+
+    def sketch(self, sketch_id: str) -> dict:
+        """One sketch (``id`` is its 10-character public id)."""
+        return self.request('GET', '/sketches/{0:s}/'.format(sketch_id))
+
+    def sketches(self) -> list[dict]:
+        """Sketches the user can open (first page)."""
+        return self.request('GET', '/sketches/').get('sketches', [])
+
+    def timelines(self, sketch_id: str) -> list[dict]:
+        """A sketch's timelines."""
+        data = self.request(
+            'GET', '/sketches/{0:s}/timelines/'.format(sketch_id))
+        return data if isinstance(data, list) else data.get('timelines', [])
+
+    def query_languages(self) -> list[dict]:
+        """Query languages the server accepts, with their help text."""
+        return self.request('GET', '/query/languages')
+
+    # -- events -------------------------------------------------------
+
+    def search(
+        self,
+        sketch_id: str,
+        query: str,
+        *,
+        columns: list[str] | None = None,
+        limit: int = PAGE_LIMIT,
+        cursor: str | None = None,
+        order: str = 'asc',
+        with_total: bool = False,
+    ) -> dict:
+        """One page of ``GET /events/`` (an ``EventSearchResponse``)."""
+        params: dict[str, Any] = {
+            'q': query, 'language': 'tsq', 'order': order,
+            'limit': min(limit, PAGE_LIMIT),
+        }
+        if columns:
+            params['columns'] = list(columns)
+        if cursor:
+            params['cursor'] = cursor
+        if with_total:
+            params['with_total'] = 'true'
+        return self.request(
+            'GET', '/sketches/{0:s}/events/'.format(sketch_id),
+            params=params)
+
+    def count(self, sketch_id: str, query: str) -> int:
+        """Exact number of events matching a pipe-free query."""
+        data = self.request(
+            'GET', '/sketches/{0:s}/events/count'.format(sketch_id),
+            params={'q': query, 'language': 'tsq'})
+        return int(data.get('total') or 0)
+
+    def fields(self, sketch_id: str) -> list[str]:
+        """Attribute names present in the sketch."""
+        data = self.request(
+            'GET', '/sketches/{0:s}/events/fields'.format(sketch_id))
+        return list(data.get('fields') or [])
+
+    def event(self, sketch_id: str, timeline_id: str, event_id: str) -> dict:
+        """One event with all its attributes."""
+        return self.request('GET', '/sketches/{0:s}/events/{1:s}/{2:s}'.format(
+            sketch_id, timeline_id, event_id))
+
+    # -- annotations (event-annotations feature) ----------------------
+
+    def add_tag(self, sketch_id: str, timeline_id: str, event_id: str,
+                tag: str) -> None:
+        """Tag an event as an agent (idempotent)."""
+        self.request('POST', _event_path(sketch_id, timeline_id, event_id)
+                     + '/tags', json={'tag': tag, 'by_agent': True})
+
+    def remove_tag(self, sketch_id: str, timeline_id: str, event_id: str,
+                   tag: str) -> None:
+        """Remove a tag from an event (idempotent)."""
+        self.request('DELETE', _event_path(sketch_id, timeline_id, event_id)
+                     + '/tags/' + quote(tag, safe='/'))
+
+    def add_comment(self, sketch_id: str, timeline_id: str, event_id: str,
+                    body: str) -> None:
+        """Comment on an event as an agent."""
+        self.request('POST', _event_path(sketch_id, timeline_id, event_id)
+                     + '/comments', json={'body': body, 'by_agent': True})
+
+
+def _event_path(sketch_id: str, timeline_id: str, event_id: str) -> str:
+    return '/sketches/{0:s}/events/{1:s}/{2:s}'.format(
+        sketch_id, timeline_id, event_id)
+
+
+def _error(response: requests.Response) -> ApiError:
+    """An ``ApiError`` from an error response's ``detail``."""
+    message, span = response.text or response.reason or '', None
+    try:
+        detail = response.json().get('detail')
+    except (ValueError, AttributeError):
+        detail = None
+    if isinstance(detail, dict):
+        message = str(detail.get('message') or message)
+        raw = detail.get('span')
+        if isinstance(raw, (list, tuple)) and len(raw) == 2:
+            span = (int(raw[0]), int(raw[1]))
+    elif isinstance(detail, str):
+        message = detail
+    elif isinstance(detail, list) and detail:
+        # FastAPI validation errors: [{loc, msg, type}, ...]
+        message = '; '.join(str(d.get('msg', d)) for d in detail
+                            if isinstance(d, dict)) or message
+    # 403 is a permission refusal (e.g. a viewer tagging, an agent
+    # starring), not a bad key, so it stays a plain ApiError.
+    cls = AuthError if response.status_code == 401 else ApiError
+    return cls(response.status_code, message, span)

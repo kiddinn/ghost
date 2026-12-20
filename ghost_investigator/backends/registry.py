@@ -129,3 +129,4 @@ def _load_builtin() -> None:
     """Import the bundled plugins so their ``@register`` runs."""
     # pylint: disable=import-outside-toplevel,unused-import
     from ghost_investigator.backends import opensearch  # noqa: F401
+    from ghost_investigator.backends import timesketch  # noqa: F401

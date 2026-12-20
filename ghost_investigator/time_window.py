@@ -72,7 +72,7 @@ def fetch_time_window(
     Args:
         executor: Any object exposing
             ``execute_query_raw(query_spec, sub_question)`` (the
-            ``QueryExecutor`` or the ``TimesketchTools`` facade).
+            ``SketchTools``).
         center: ISO-8601 anchor timestamp.
         before_minutes: Minutes of window before ``center``.
         after_minutes: Minutes of window after ``center``.

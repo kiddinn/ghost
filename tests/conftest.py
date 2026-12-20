@@ -547,7 +547,7 @@ def build_orchestrator(
     from ghost_investigator.module_factory import (
         ModuleFactory,
     )
-    from ghost_investigator.pipeline import _make_tools
+    from ghost_investigator.pipeline import make_tools
     from ghost_investigator.tools.pandas_tools import (
         PandasTools,
     )
@@ -570,7 +570,7 @@ def build_orchestrator(
         sketch_id=sketch_id,
     )
 
-    ts_tools = _make_tools(config, sketch)
+    ts_tools = make_tools(config, sketch)
     pd_tools = PandasTools(config=config)
 
     agents: dict[str, Any] = {
