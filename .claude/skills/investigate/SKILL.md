@@ -5,7 +5,7 @@ user-invocable: true
 allowed-tools: Bash, Read
 ---
 
-You are driving a Timesketch forensic investigation through the `ghost` CLI. The CLI is an AI-powered multi-agent investigator that discovers the sketch schema, decomposes the analyst's question into sub-questions, runs queries via the Timesketch API, and compiles a report with confidence-ranked findings and evidence pointers (saved views, event labels).
+You are driving a Timesketch forensic investigation through the `ghost` CLI. The CLI is an AI-powered multi-agent investigator that discovers the sketch schema, decomposes the analyst's question into sub-questions, runs queries via the Timesketch API, and compiles a report with confidence-ranked findings and evidence pointers (event tags, and links that open the matching events in Timesketch).
 
 Your job in this skill: take the analyst's natural-language request, translate it into a `ghost` invocation, run the tool, parse the JSON result, and present the findings conversationally so the analyst can ask follow-ups without leaving Claude Code.
 
@@ -41,6 +41,8 @@ source ~/tsenv/bin/activate && ghost \
     --json-output \
     --quiet
 ```
+
+The CLI reads the server from `TIMESKETCH_SERVER_URL` (or `--server <URL>`) and the API key from `TIMESKETCH_API_KEY`; if either is missing it exits 2 with a message saying which. The sketch id is the 10-character id from the sketch URL (e.g. `AB12CD34EF`); an integer id is rejected.
 
 Add `--config <PATH>` if the analyst specified one. Add `--resume` if this is a follow-up in the same session. Do **not** pass `--hitl` in this skill — the conversation itself is the human-in-the-loop channel, and HITL prompts require a TTY that Bash subshells do not provide.
 
@@ -158,7 +160,7 @@ After presenting the result, the analyst may ask follow-up questions in the same
 
 - If the follow-up is a refinement of the same question (e.g., "dig deeper into the RDP finding"), run `ghost` again with `--resume` so the checkpoint and previously discovered entities carry over.
 - If the follow-up is a distinct question, run a fresh investigation without `--resume`.
-- If the analyst asks to open a specific saved view, tell them the view name from the evidence refs — they can open it directly in Timesketch.
+- If the analyst asks to open specific evidence, give them the link from the evidence ref (it opens the Timesketch events page with the query), or the tag name to search for (`tag:"<name>"`).
 - If the analyst asks about the tool itself (how it decomposes, what agents are available, config format), read the relevant files in the project (`ghost_investigator/agents/*`, `CLAUDE.md`) to answer accurately.
 
 ## Step 4b — Hints and side questions while a run is going

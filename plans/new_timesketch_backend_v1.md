@@ -1,5 +1,9 @@
 # Port Ghost to the rewritten Timesketch (ClickHouse + TSQ) — v1
 
+Status (2026-12-20): stages 1-6 done on `clickhouse-backend`, tested
+against a fake of the REST API only. Next: a live run against a real
+server, and an LLM eval run on the TSQ eval engine.
+
 Branch: `clickhouse-backend`. Upstream pinned at
 `github.com/timesketch/timesketch@f85e7f7` (2026-12-20). Upstream is changing
 daily; re-check the API before each stage.

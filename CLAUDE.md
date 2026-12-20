@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Timesketch Investigator** is an AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/google/timesketch). It uses DSPy for LLM orchestration and the `timesketch_api_client` to autonomously investigate forensic timelines.
+**Ghost** (formerly Timesketch Investigator) is an AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). It uses DSPy for LLM orchestration and talks to the rewritten Timesketch server (FastAPI + ClickHouse) over its REST API, writing queries in TSQ. All datastore code lives in `ghost_investigator/backends/timesketch/`; the port is recorded in `plans/new_timesketch_backend_v1.md` (pinned upstream commit, API facts, TSQ traps).
 
 ## Licensing constraint (hard rule)
 
