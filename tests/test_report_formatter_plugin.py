@@ -39,9 +39,9 @@ from ghost_investigator.cli.formatters import (
     registry as registry_module,
 )
 from ghost_investigator.cli.formatters.event_fetch import (
-    _flatten_event,
     fetch_events_for_ref,
 )
+from ghost_investigator.backends.base import EventRef
 from ghost_investigator.sigs.common_models import (
     EvidenceRef,
 )
@@ -238,7 +238,7 @@ class TestFetchEventsForRef:
         )
         assert events == []
         assert error is None
-        ts_tools._executor.execute_search_raw.assert_not_called()
+        ts_tools.search_events.assert_not_called()
 
     def test_missing_tag_returns_error(self):
         ref = EvidenceRef(
@@ -254,14 +254,12 @@ class TestFetchEventsForRef:
         ref = EvidenceRef(
             view_name='v', tag='ai_q_001', event_count=50,
         )
-        raw_events = [
-            {'_id': str(i), '_source': {'message': f'm{i}'}}
+        rows = [
+            (EventRef('tl', str(i)), {'message': f'm{i}'})
             for i in range(30)
         ]
         ts_tools = mock.MagicMock()
-        ts_tools._executor.execute_search_raw.return_value = (
-            None, raw_events, None,
-        )
+        ts_tools.search_events.return_value = (None, rows)
         events, error = fetch_events_for_ref(
             ts_tools, ref, sample_size=10,
         )
@@ -269,7 +267,7 @@ class TestFetchEventsForRef:
         assert len(events) == 10
         # tag:<tag> query string
         call = (
-            ts_tools._executor.execute_search_raw.call_args
+            ts_tools.search_events.call_args
         )
         spec = call.args[0]
         assert spec.query_string == 'tag:"ai_q_001"'
@@ -279,7 +277,7 @@ class TestFetchEventsForRef:
             view_name='v', tag='t', event_count=5,
         )
         ts_tools = mock.MagicMock()
-        ts_tools._executor.execute_search_raw.side_effect = (
+        ts_tools.search_events.side_effect = (
             RuntimeError('boom')
         )
         events, error = fetch_events_for_ref(
@@ -287,27 +285,6 @@ class TestFetchEventsForRef:
         )
         assert events == []
         assert error and 'boom' in error
-
-
-class TestFlattenEvent:
-
-    def test_lifts_source_to_top_level(self):
-        out = _flatten_event({
-            '_index': 'sketch_1',
-            '_id': 'abc',
-            '_source': {'message': 'hello', 'user': 'jdoe'},
-        })
-        assert out == {
-            'message': 'hello',
-            'user': 'jdoe',
-            '_id': 'abc',
-        }
-
-    def test_falls_back_when_no_source(self):
-        out = _flatten_event(
-            {'message': 'hello'},  # already flat
-        )
-        assert out == {'message': 'hello'}
 
 
 # ── Markdown formatter (smoke) ───────────────────────────────
@@ -353,10 +330,8 @@ class TestJsonFormatter:
         fmt = lookup('json')
         result = _fake_investigation_result(with_refs=True)
         ts_tools = mock.MagicMock()
-        ts_tools._executor.execute_search_raw.return_value = (
-            None,
-            [{'_id': '1', '_source': {'message': 'm1'}}],
-            None,
+        ts_tools.search_events.return_value = (
+            None, [(EventRef('tl', '1'), {'message': 'm1'})],
         )
         fmt.render(result, ts_tools=ts_tools, event_sample_size=5)
         import json
@@ -400,10 +375,8 @@ class TestHtmlFormatter:
         fmt = lookup('html')
         result = _fake_investigation_result(with_refs=True)
         ts_tools = mock.MagicMock()
-        ts_tools._executor.execute_search_raw.return_value = (
-            None,
-            [{'_id': '1', '_source': {'message': 'event m1'}}],
-            None,
+        ts_tools.search_events.return_value = (
+            None, [(EventRef('tl', '1'), {'message': 'event m1'})],
         )
         out_path = tmp_path / 'report.html'
         fmt.render(

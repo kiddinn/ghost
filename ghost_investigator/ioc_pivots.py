@@ -31,9 +31,7 @@ from ghost_investigator.sigs.helpers import (
 from ghost_investigator.sigs.query import QuerySpec
 
 if TYPE_CHECKING:
-    from ghost_investigator.backends.opensearch.ts.query_executor import (
-        QueryExecutor,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
     from ghost_investigator.sigs.validation import (
         SubQuestionFinding,
     )
@@ -50,7 +48,7 @@ _IOC_ENTITY_TYPES = frozenset({
 def run_ioc_pivots(
     state: object,
     finding: 'SubQuestionFinding',
-    query_executor: 'QueryExecutor',
+    query_executor: 'SketchTools',
     sketch_context_agent: object | None,
 ) -> None:
     """Run lightweight IOC pivot queries.
@@ -62,7 +60,7 @@ def run_ioc_pivots(
     Args:
         state: InvestigationState.
         finding: The ANSWERED finding to pivot from.
-        query_executor: Timesketch query execution.
+        query_executor: Runs the pivot queries.
         sketch_context_agent: Optional sketch context agent.
     """
     if (

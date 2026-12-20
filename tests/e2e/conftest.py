@@ -176,7 +176,7 @@ def run_scenario(e2e_config):
     The driver builds a ``FakeSketch`` from the scenario's query
     results and field mappings, neutralises the LM layer, patches
     ``ts_search.Search``/``DateRangeChip``, constructs the real
-    ``TimesketchTools``/``PandasTools``/``InvestigatorOrchestrator``
+    ``SketchTools``/``PandasTools``/``InvestigatorOrchestrator``
     against fake sketch, wires the scenario's canned DSPy responses
     onto the real agents, and returns
     ``orchestrator.run(sketch_id, question)``.
@@ -209,9 +209,7 @@ def run_scenario(e2e_config):
             from ghost_investigator.tools.pandas_tools import (
                 PandasTools,
             )
-            from ghost_investigator.backends.opensearch.tools import (
-                TimesketchTools,
-            )
+            from ghost_investigator.pipeline import _make_tools
 
             factory = ModuleFactory(config)
             agents = AgentManager.create_agents(
@@ -225,7 +223,7 @@ def run_scenario(e2e_config):
                 ],
                 factory=factory,
             )
-            ts_tools = TimesketchTools(
+            ts_tools = _make_tools(
                 config,
                 fake_sketch,
                 cache_dir=None,

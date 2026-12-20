@@ -218,12 +218,13 @@ class TestActionPolicy:
         agent._build_plan = lambda command, schema: self._plan(
             'label_events', 'benign',
         )
-        mutator = types.SimpleNamespace(
+        tools = types.SimpleNamespace(
             label_events=lambda *a: pytest.fail('mutated'),
+            search_events=lambda *a: pytest.fail('searched'),
         )
         result = agent.plan_and_execute(
             'label failed logons as suspicious', schema=None,
-            query_executor=None, sketch_mutator=mutator,
+            tools=tools,
         )
         assert not result.success
         assert 'action policy' in result.error

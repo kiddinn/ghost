@@ -234,7 +234,20 @@ class QueryDialect(Protocol):
 
 @runtime_checkable
 class SearchBackend(Protocol):
-    """A datastore holding a sketch's events."""
+    """A datastore holding a sketch's events.
+
+    Optional writes: ``SketchTools`` also calls these when a backend
+    defines them, and otherwise notes once that the evidence stays in
+    the Ghost report. A defined write that raises
+    ``NotImplementedError`` (e.g. the server lacks the endpoint) is
+    treated the same way.
+
+    - ``untag_events(refs, tags)``
+    - ``unlabel_events(refs, label)``
+    - ``comment_events(refs, body)``
+    - ``save_story(title, result)``
+    - ``save_attribute(name, value)``
+    """
 
     name: str
 

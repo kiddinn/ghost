@@ -1,0 +1,112 @@
+# Port Ghost to the rewritten Timesketch (ClickHouse + TSQ) — v1
+
+Branch: `clickhouse-backend`. Upstream pinned at
+`github.com/timesketch/timesketch@f85e7f7` (2026-12-20). Upstream is changing
+daily; re-check the API before each stage.
+
+## Decisions (user, 2026-12-20)
+
+- **New Timesketch only.** Drop the OpenSearch backend and the
+  `timesketch_api_client` dependency; no dual support.
+- **Write-backs target the event-annotations API** being added upstream
+  (`dev/artifacts/features/event-annotations/`, issue timesketch/timesketch#35).
+- **Test against a fake of the new REST API.** No Docker on the dev machine;
+  live checks come later.
+
+## Upstream facts that drive the design
+
+API (`/api/v1`, auth header `x-timesketch-refresh-token: <api key>`; on 401
+the session GETs `/auth/refresh` and sends `x-timesketch-access-token`):
+
+| Need | Endpoint |
+| --- | --- |
+| list / get sketch | `GET /sketches/`, `GET /sketches/{sketch_id}/` |
+| timelines | `GET /sketches/{sketch_id}/timelines/` |
+| search | `GET /sketches/{id}/events/?q=&language=&columns=&order=&limit=&cursor=&with_total=` |
+| exact count | `GET /sketches/{id}/events/count?q=` (no pipes) |
+| field names | `GET /sketches/{id}/events/fields` |
+| one event, all attributes | `GET /sketches/{id}/events/{timeline_id}/{event_id}` |
+| query languages + help | `GET /query/languages` |
+
+- IDs: `sketch_id` is a 10-char Crockford Base32 `public_id` (a **string**,
+  not an int). Timeline/user/tag ids are 22-char Base57 ShortIDs. `event_id`
+  is a UUID. Event identity = `(timeline_id, event_id)` → `EventRef(collection=timeline_id, event_id=event_id)`.
+- Search page: `limit` ≤ 500 (default 100), keyset `cursor`/`next_cursor`.
+  `total` only with `with_total=true`, capped at 10,000 (`total_capped`).
+- Each event returns `event_id, timeline_id, timestamp, message,
+  timestamp_raw, fields{}`; `fields` holds only requested `columns`
+  (max 8 extra). For more fields use a `| fields a, b, ...` pipe.
+- Pipes (`| ...`) disable cursors and cap at 1,000 rows. Response carries
+  `pipeline{kind: events|table, columns[{name,type}], rows[[...]], truncated}`.
+- No time-window parameter: put `after:<iso>` (inclusive) / `before:<iso>`
+  (exclusive) in the query.
+- 400 errors: `detail{message, span}` — span is the character range of a
+  syntax error; feed it back to the query writer.
+
+TSQ vs Lucene — **silent-breakage differences**:
+
+- `field:value` is an exact **full-field** match (case-insensitive by default).
+  Lucene `message:mimikatz` → TSQ `message:*mimikatz*`. Bare words are
+  substring matches.
+- `field:="X"` exact whole-token / case-sensitive; `/re2/i` regex;
+  `field:*` exists; `[a TO b]` / `{a TO b}` ranges; `!=`, `>=` comparisons;
+  `NOT`/`-`/`!` negation.
+- Aggregation is native: `| count by f`, `| top N f`, `| stats count(),
+  distinct(f), min(), max(), values(f) by g`, `| count by bucket(timestamp, 1h)`,
+  plus `near`, `sequence`, `gaps`, `dedup`, `let`, parsers (`parse_url`,
+  `parse_cmdline`, ...).
+
+Annotations (per spec, not yet merged at f85e7f7):
+
+- `POST/DELETE .../events/{timeline_id}/{event_id}/tags[/{tag:path}]`, body
+  `{tag, by_agent: true}`; idempotent; one call per event (no bulk yet).
+- `GET/POST .../events/{tl}/{ev}/comments`, body `{body, by_agent: true}`.
+- **Stars reject agents (403)** → Ghost's "crucial" marking becomes a tag.
+- Search/detail responses gain `starred`, `tags[]`, `comment_count`.
+- TSQ gains `tag:x`, `has:tag`, `has:comment`, `is:starred`, `by:agent`.
+- Out of scope upstream: saved searches, stories, sketch attributes, bulk.
+  Ghost replaces saved views with a UI deep link (`?q=` on the events page)
+  and keeps stories/attributes in its own report.
+
+## Ghost coupling found (pre-port)
+
+- `backends/base.py` already defines `SearchBackend`/`QueryDialect`
+  (designed for this move), but only the agentic runner uses it
+  (`pipeline.py:1109` hardcodes `'opensearch'`).
+- The main graph uses the OpenSearch facade `TimesketchTools` directly:
+  ~17 call sites in 10 files (`agents/action_agent.py`, `agents/quick_answer.py`,
+  `agents/schema_explorer.py`, `cli/formatters/{base,event_fetch,story}.py`,
+  `graph/{nodes,data_sufficiency,iteration}.py`, `ioc_pivots.py`,
+  `pipeline.py`, `time_window.py`), several via private `_executor`/`_mutator`.
+- `execute_search_raw` callers consume raw OpenSearch hits (`_id/_index/_source`).
+- ~500 raw Lucene strings in `data/` (`opensearch_query:` etc.); structured
+  `{field, value}` templates compile via `FilterExpr` and are fine.
+- Tests: most of the 41 coupled files only stub the `timesketch_api_client`
+  module (`tests/conftest.py` bootstrap); the real coupling is the
+  `TimesketchTools` fixture and `evals/engine/sketch.py`.
+
+## Stages
+
+1. **Generic `SketchTools` over `SearchBackend`** — move the backend-neutral
+   logic out of `backends/opensearch/ts/` (QuerySpec dispatch, in-run dedup,
+   disk cache + manifest, time-window parsing, `PendingEvidence`/`EvidenceRef`,
+   per-query tag cap, crucial tagging) into one class used by every call site.
+   Events become `(EventRef, fields)` pairs. Extend the protocol with
+   `untag_events`, `comment_events`, `link_for(query)`, `save_story`,
+   `save_attribute`, and an `annotations` capability. Validate with the existing
+   OpenSearch adapter: full suite must stay at 2017 passed / 1 known failure.
+2. **`timesketch` backend (new server)** — REST client (requests + API key),
+   cursor paging, `| fields` projection, pipe-based aggregations/coverage,
+   `after:`/`before:` windows, schema discovery in ~4 requests, annotations
+   with 404/405 → "not deployed" fallback.
+3. **TSQ dialect** — `reference()` prompt text, `validate`, `classify_error`/
+   `describe_error` from 400 `detail.span`, `compile(FilterExpr)`,
+   `normalize`, preflight/repair; Lucene→TSQ translator (luqum) for the
+   one-time conversion of `data/` strings and as a guard on LLM output.
+4. **Switch over** — CLI/config (`--sketch-id` string, server URL + API key),
+   default backend, prompts that say Lucene/OpenSearch, sketch-id-keyed
+   cache paths.
+5. **Delete OpenSearch** — `backends/opensearch/`, `timesketch_api_client`
+   from `setup.py`/`requirements.txt`, test stubs; port fixtures and
+   `evals/engine/sketch.py` to the fake REST API.
+6. **Docs** — `.claude/docs/*`, README, INSTALLATION.

@@ -210,6 +210,21 @@ class OpenSearchBackend:
         if refs:
             self._tools.label_events(_ref_dicts(refs), label)
 
+    def unlabel_events(
+        self, refs: list[base.EventRef], label: str,
+    ) -> None:
+        if refs:
+            # pylint: disable-next=protected-access
+            self._tools._mutator.remove_label_from_events(
+                _ref_dicts(refs), label,
+            )
+
+    def save_story(self, title: str, result: object) -> None:
+        self._tools.save_story(title, result)
+
+    def save_attribute(self, name: str, value: str) -> None:
+        self._tools.save_attribute(name, value)
+
     def save_view(
         self, name: str, query: str, description: str = '',
     ) -> str:

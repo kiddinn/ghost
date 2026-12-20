@@ -40,12 +40,7 @@ from ghost_investigator.sigs.query import (
 )
 
 if TYPE_CHECKING:
-    from ghost_investigator.backends.opensearch.ts.mutator import (
-        SketchMutator,
-    )
-    from ghost_investigator.backends.opensearch.ts.query_executor import (
-        QueryExecutor,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
 
 logger = logging.getLogger(
     'ghost_investigator.agents.action_agent'
@@ -127,9 +122,8 @@ class ActionAgent(BaseInvestigatorAgent):
     Responsible for:
       - Planning an action from a user command using the
         PlanAction DSPy signature.
-      - Executing the plan via the narrow ``QueryExecutor``
-        (search) and ``SketchMutator`` (label, view creation)
-        collaborators.
+      - Executing the plan through ``SketchTools`` (search,
+        label, view creation).
     """
 
     NAME = 'action'
@@ -155,24 +149,20 @@ class ActionAgent(BaseInvestigatorAgent):
         self,
         command: str,
         schema: SchemaSummary,
-        query_executor: QueryExecutor,
-        sketch_mutator: SketchMutator,
+        tools: SketchTools,
     ) -> ActionResult:
         """Translate a command into an action plan and execute it.
 
         Uses the PlanAction DSPy signature to produce an
-        ActionPlan, then dispatches to the narrow
-        ``QueryExecutor`` / ``SketchMutator`` collaborators.
+        ActionPlan, then runs it through ``tools``.
 
         Args:
             command (str): Natural-language action command
                 from the user.
             schema (SchemaSummary): Summary of data available
                 in the sketch.
-            query_executor: Used to run the planned search
-                before applying labels.
-            sketch_mutator: Used to apply / remove labels and
-                save views.
+            tools: Runs the planned search and applies labels
+                or saves views.
 
         Returns:
             ActionResult describing what was done or the
@@ -216,16 +206,16 @@ class ActionAgent(BaseInvestigatorAgent):
         if plan.action_type == 'label_events':
             return self._execute_label(
                 command, plan,
-                query_executor, sketch_mutator,
+                tools,
             )
         if plan.action_type == 'remove_label':
             return self._execute_remove_label(
                 command, plan,
-                query_executor, sketch_mutator,
+                tools,
             )
         return self._execute_create_view(
             command, plan,
-            query_executor, sketch_mutator,
+            tools,
         )
 
     def _build_plan(
@@ -272,7 +262,7 @@ class ActionAgent(BaseInvestigatorAgent):
             plan (ActionPlan): The structured action plan.
 
         Returns:
-            QuerySpec suitable for ``QueryExecutor``.
+            QuerySpec suitable for ``SketchTools``.
         """
         query_type = QueryType.SEARCH
         return QuerySpec(
@@ -286,16 +276,14 @@ class ActionAgent(BaseInvestigatorAgent):
         self,
         command: str,
         plan: ActionPlan,
-        query_executor: QueryExecutor,
-        sketch_mutator: SketchMutator,
+        tools: SketchTools,
     ) -> ActionResult:
         """Run query and label matching events.
 
         Args:
             command: Original user command.
             plan: Action plan with query and label details.
-            query_executor: Used to run the planned search.
-            sketch_mutator: Used to apply the label.
+            tools: Runs the planned search and applys.
 
         Returns:
             ActionResult with label outcome.
@@ -303,9 +291,7 @@ class ActionAgent(BaseInvestigatorAgent):
         label = plan.label_name or _DEFAULT_LABEL
         query_spec = self._make_query_spec(plan)
         try:
-            df, raw_events, _ = (
-                query_executor.execute_search_raw(query_spec)
-            )
+            _, rows = tools.search_events(query_spec)
         except (
             ValueError,
             RuntimeError,
@@ -321,15 +307,15 @@ class ActionAgent(BaseInvestigatorAgent):
                 ),
             )
 
-        event_count = len(raw_events)
-        if raw_events:
-            sketch_mutator.label_events(raw_events, label)
+        refs = [ref for ref, _ in rows]
+        if refs:
+            tools.label_events(refs, label)
 
         return ActionResult(
             command=command,
             action_type='label_events',
             description=plan.description,
-            events_affected=event_count,
+            events_affected=len(refs),
             success=True,
         )
 
@@ -337,16 +323,14 @@ class ActionAgent(BaseInvestigatorAgent):
         self,
         command: str,
         plan: ActionPlan,
-        query_executor: QueryExecutor,
-        sketch_mutator: SketchMutator,
+        tools: SketchTools,
     ) -> ActionResult:
         """Run query and remove a label from matching events.
 
         Args:
             command: Original user command.
             plan: Action plan with query and label details.
-            query_executor: Used to run the planned search.
-            sketch_mutator: Used to remove the label.
+            tools: Runs the planned search and removes.
 
         Returns:
             ActionResult with removal outcome.
@@ -354,9 +338,7 @@ class ActionAgent(BaseInvestigatorAgent):
         label = plan.label_name or _DEFAULT_LABEL
         query_spec = self._make_query_spec(plan)
         try:
-            df, raw_events, _ = (
-                query_executor.execute_search_raw(query_spec)
-            )
+            _, rows = tools.search_events(query_spec)
         except (
             ValueError,
             RuntimeError,
@@ -372,12 +354,10 @@ class ActionAgent(BaseInvestigatorAgent):
                 ),
             )
 
-        event_count = len(raw_events)
-        if raw_events:
+        refs = [ref for ref, _ in rows]
+        if refs:
             try:
-                sketch_mutator.remove_label_from_events(
-                    raw_events, label,
-                )
+                tools.remove_label(refs, label)
             except (
                 ValueError,
                 RuntimeError,
@@ -399,7 +379,7 @@ class ActionAgent(BaseInvestigatorAgent):
             command=command,
             action_type='remove_label',
             description=plan.description,
-            events_affected=event_count,
+            events_affected=len(refs),
             success=True,
         )
 
@@ -407,29 +387,22 @@ class ActionAgent(BaseInvestigatorAgent):
         self,
         command: str,
         plan: ActionPlan,
-        query_executor: QueryExecutor,
-        sketch_mutator: SketchMutator,
+        tools: SketchTools,
     ) -> ActionResult:
         """Save a named view for the given query.
 
         Args:
             command: Original user command.
             plan: Action plan with query and view name.
-            query_executor: Unused (signature parity with
-                sibling executors); kept so future planners
-                can validate the query before save.
-            sketch_mutator: Used to save the view.
+            tools: Saves the view.
 
         Returns:
             ActionResult with view creation outcome.
         """
-        del query_executor  # Reserved for future validation.
         view_name = plan.view_name or 'AI Action View'
         query_spec = self._make_query_spec(plan)
         try:
-            saved_name = sketch_mutator.save_view(
-                view_name, query_spec
-            )
+            saved_name = tools.save_view(view_name, query_spec)
         except (
             ValueError,
             RuntimeError,

@@ -85,9 +85,7 @@ if TYPE_CHECKING:
         OpenRelikTools,
     )
     from ghost_investigator.tools.pandas_tools import PandasTools
-    from ghost_investigator.backends.opensearch.tools import (
-        TimesketchTools,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
 
 
 # v12 adds ``usage``; v11 checkpoints load with empty usage.
@@ -863,7 +861,7 @@ class RunContext:
     investigation_id: str
     config: 'InvestigatorConfig'
     module_factory: 'ModuleFactory'
-    ts_tools: 'TimesketchTools'
+    ts_tools: 'SketchTools'
     pandas_tools: 'PandasTools'
 
     # Agents typed as Any to keep this module dependency-light.

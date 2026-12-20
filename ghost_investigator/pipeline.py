@@ -20,6 +20,7 @@ import collections.abc
 import datetime
 import json
 import logging
+from pathlib import Path
 import re
 import shutil
 import sys
@@ -93,9 +94,7 @@ from ghost_investigator.sigs.action import (
 from ghost_investigator.tools.pandas_tools import (
     PandasTools,
 )
-from ghost_investigator.backends.opensearch.tools import (
-    TimesketchTools,
-)
+from ghost_investigator.sketch_tools import SketchTools
 
 if TYPE_CHECKING:
     from ghost_investigator.agents.action_agent import (
@@ -127,6 +126,27 @@ _SAVE_PREVIOUS_PATTERNS = re.compile(
     r'(?:from|for|of)\s+'
     r'(?:the\s+)?(?:previous|last|prior)'
 )
+
+
+def _make_tools(
+    config: InvestigatorConfig,
+    sketch: object,
+    cache_dir: Path | None = None,
+    save_artifacts: bool = True,
+) -> SketchTools:
+    """The ``SketchTools`` for ``sketch`` on the configured backend."""
+    # pylint: disable-next=import-outside-toplevel
+    from ghost_investigator.backends.opensearch.tools import (
+        TimesketchTools,
+    )
+    client = TimesketchTools(
+        config=config, sketch=sketch, cache_dir=cache_dir,
+        save_artifacts=save_artifacts,
+    )
+    return SketchTools(
+        backend_registry.create('opensearch', tools=client),
+        config, cache_dir=cache_dir, save_artifacts=save_artifacts,
+    )
 
 
 def _parse_directives(
@@ -317,7 +337,7 @@ def run_investigation(
         agents = AgentManager.create_default_agents(
             config, factory=factory,
         )
-        ts_tools = TimesketchTools(
+        ts_tools = _make_tools(
             config=config,
             sketch=sketch,
             cache_dir=cache_dir,
@@ -384,7 +404,7 @@ def _dispatch_investigation(
     sketch_id: int,
     config: InvestigatorConfig,
     module_factory: ModuleFactory,
-    ts_tools: 'TimesketchTools',
+    ts_tools: 'SketchTools',
     pd_tools: 'PandasTools',
     agents: dict,
     openrelik_tools: object | None = None,
@@ -411,7 +431,7 @@ def _dispatch_investigation(
     from ghost_investigator.graph.build import build_graph
     from ghost_investigator.graph.hitl import run_with_hitl
 
-    cache_dir = ts_tools._cache_dir
+    cache_dir = ts_tools.cache_dir
     if explain and cache_dir:
         audit_path = cache_dir / 'audit_log.jsonl'
         audit_logger = AuditLogger(audit_path)
@@ -539,7 +559,7 @@ def _build_run_context(
     investigation_id: str,
     config: InvestigatorConfig,
     module_factory: ModuleFactory,
-    ts_tools: 'TimesketchTools',
+    ts_tools: 'SketchTools',
     pd_tools: 'PandasTools',
     agents: dict,
     openrelik_tools: object | None,
@@ -594,7 +614,7 @@ def _build_run_context(
     ctx.playbook_library = playbook_library
     ctx.search_backend = runner.backend
     # pylint: disable-next=protected-access
-    ctx.tag_cited_evidence = bool(ts_tools._save_artifacts)
+    ctx.tag_cited_evidence = bool(ts_tools.save_artifacts)
     ctx.template_library = template_library
     ctx.correlate_module = module_factory.correlate_findings
     ctx.detect_contradiction_module = (
@@ -609,7 +629,7 @@ def _build_run_context(
 
 
 def _save_resume_state(
-    ts_tools: TimesketchTools,
+    ts_tools: SketchTools,
     result: InvestigationResult,
 ) -> None:
     """Persist the ``investigator_last_job`` sketch attribute.
@@ -652,7 +672,7 @@ def save_results_after(
     Use this when the user initially chose not to write a
     Story (e.g. ran with ``--report markdown`` or skipped the
     post-run prompt) but later decides they want one. Builds a
-    transient ``TimesketchTools`` and invokes the
+    transient ``SketchTools`` and invokes the
     ``StoryFormatter`` directly so the title construction and
     save logic live in exactly one place.
     """
@@ -662,7 +682,7 @@ def save_results_after(
     )
 
     config = load_config(config_path)
-    ts_tools = TimesketchTools(
+    ts_tools = _make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=True,
@@ -700,7 +720,7 @@ def run_action(
     if config is None:
         config = load_config(config_path)
     factory = ModuleFactory(config)
-    ts_tools = TimesketchTools(
+    ts_tools = _make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=True,
@@ -713,8 +733,7 @@ def run_action(
     return action_agent.plan_and_execute(
         command=command,
         schema=schema,
-        query_executor=ts_tools._executor,
-        sketch_mutator=ts_tools._mutator,
+        tools=ts_tools,
     )
 
 
@@ -792,7 +811,7 @@ def run_quick_answer(
         )
 
     factory = ModuleFactory(config)
-    ts_tools = TimesketchTools(
+    ts_tools = _make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=save_artifacts,
@@ -1105,9 +1124,7 @@ def _agentic_runner(
     from ghost_investigator.agentic.worker import (
         AgenticSubQuestionRunner,
     )
-    backend = backend_caching.DedupingBackend(
-        backend_registry.create('opensearch', tools=ts_tools),
-    )
+    backend = backend_caching.DedupingBackend(ts_tools.backend)
     return AgenticSubQuestionRunner(
         backend=backend,
         config=config,

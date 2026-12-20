@@ -244,7 +244,7 @@ class LoopDriverAdapter:
         )
         run_ioc_pivots(
             state, finding,
-            query_executor=self._ctx.ts_tools._executor,
+            query_executor=self._ctx.ts_tools,
             sketch_context_agent=self._ctx.sketch_context_agent,
         )
 
