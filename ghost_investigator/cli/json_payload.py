@@ -36,7 +36,7 @@ def _emit_json_result(
 
     Schema (top-level):
         {
-          "sketch_id": int,
+          "sketch_id": str,
           "is_complete": bool,
           "iterations_used": int,
           "usage": {"total": {...}, "by_node": {...},

@@ -11,14 +11,11 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""OpenSearch search backend (Timesketch's current datastore)."""
+"""The fake Timesketch server, shared with the evals (``evals.engine``)."""
 
-from ghost_investigator.backends.opensearch.backend import (
-    OpenSearchBackend,
+# pylint: disable-next=wildcard-import,unused-wildcard-import
+from evals.engine.server import *  # noqa: F401,F403
+from evals.engine.server import (  # noqa: F401
+    ACCESS_TOKEN, API_KEY, SKETCH, TIMELINE, FakeResponse, FakeServer,
+    QueryLogEntry, event, from_fixture,
 )
-from ghost_investigator.backends.opensearch.dialect import (
-    LuceneDialect,
-    compile_lucene,
-)
-
-__all__ = ['LuceneDialect', 'OpenSearchBackend', 'compile_lucene']

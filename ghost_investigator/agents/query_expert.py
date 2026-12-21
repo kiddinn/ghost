@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Query Expert agent: crafts OpenSearch queries."""
+"""Query Expert agent: crafts queries in the sketch's query language."""
 
 import json
 import logging
@@ -23,9 +23,6 @@ from ghost_investigator.base_agent import (
     BaseInvestigatorAgent,
 )
 from ghost_investigator.config import InvestigatorConfig
-from ghost_investigator.forensic_knowledge import (
-    TIMESKETCH_QUERY_REFERENCE,
-)
 from ghost_investigator.manager import AgentManager
 from ghost_investigator.module_factory import (
     ModuleFactory,
@@ -95,17 +92,17 @@ def validate_query_spec(
     """Repair an LLM-written spec with the active backend's dialect.
 
     Deterministic, no LLM call. See the dialect's ``repair``
-    (``backends/opensearch/hygiene.py`` for Lucene).
+    (``backends/timesketch/hygiene.py`` for TSQ).
     """
     return backends.active_dialect().repair(query_spec, schema)
 
 
 class QueryExpertAgent(BaseInvestigatorAgent):
-    """Crafts targeted OpenSearch queries and aggregations.
+    """Crafts targeted queries and aggregations.
 
     Receives a sub-question and the available schema, then
-    produces a QuerySpec containing a ready-to-execute
-    OpenSearch DSL body. Field names are validated against
+    produces a QuerySpec in the sketch's query language.
+    Field names are validated against
     the schema before the spec is returned.
     """
 
@@ -158,7 +155,7 @@ class QueryExpertAgent(BaseInvestigatorAgent):
             list['EntityRef'] | None
         ) = None,
     ) -> QuerySpec:
-        """Craft an OpenSearch query for a sub-question.
+        """Craft a query for a sub-question.
 
         Args:
             sub_question (SubQuestion): The specific forensic
@@ -246,7 +243,7 @@ class QueryExpertAgent(BaseInvestigatorAgent):
                     suggested_query_type=suggested,
                     analyst_guidance=analyst_guidance,
                     query_reference=(
-                        TIMESKETCH_QUERY_REFERENCE
+                        backends.active_dialect().reference()
                     ),
                     query_templates=query_templates,
                 )

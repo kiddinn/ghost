@@ -5,7 +5,7 @@ user-invocable: true
 allowed-tools: Bash, Read
 ---
 
-You are driving a Timesketch forensic investigation through the `ghost` CLI. The CLI is an AI-powered multi-agent investigator that discovers the sketch schema, decomposes the analyst's question into sub-questions, runs queries via the Timesketch API, and compiles a report with confidence-ranked findings and evidence pointers (saved views, event labels).
+You are driving a Timesketch forensic investigation through the `ghost` CLI. The CLI is an AI-powered multi-agent investigator that discovers the sketch schema, decomposes the analyst's question into sub-questions, runs queries via the Timesketch API, and compiles a report with confidence-ranked findings and evidence pointers (event tags, and links that open the matching events in Timesketch).
 
 Your job in this skill: take the analyst's natural-language request, translate it into a `ghost` invocation, run the tool, parse the JSON result, and present the findings conversationally so the analyst can ask follow-ups without leaving Claude Code.
 
@@ -21,11 +21,11 @@ Extract:
 Accept either slash-command form or conversational form:
 
 ```
-/investigate --sketch 42 Were there lateral movement events?
+/investigate --sketch AB12CD34EF Were there lateral movement events?
 ```
 
 ```
-investigate sketch 42 for lateral movement
+investigate sketch AB12CD34EF for lateral movement
 ```
 
 ## Step 2 — Run the CLI
@@ -42,6 +42,8 @@ source ~/tsenv/bin/activate && ghost \
     --quiet
 ```
 
+The CLI reads the server from `TIMESKETCH_SERVER_URL` (or `--server <URL>`) and the API key from `TIMESKETCH_API_KEY`; if either is missing it exits 2 with a message saying which. The sketch id is the 10-character id from the sketch URL (e.g. `AB12CD34EF`); an integer id is rejected.
+
 Add `--config <PATH>` if the analyst specified one. Add `--resume` if this is a follow-up in the same session. Do **not** pass `--hitl` in this skill — the conversation itself is the human-in-the-loop channel, and HITL prompts require a TTY that Bash subshells do not provide.
 
 If the CLI returns a non-zero exit code, show the stderr output to the analyst verbatim and stop. Do not retry automatically.
@@ -57,7 +59,7 @@ Schema:
 ```jsonc
 {
   "kind": "quick_answer",
-  "sketch_id": int,
+  "sketch_id": str,
   "question": str,
   "answer": str,                            // one or two sentences, or "Insufficient evidence"
   "confidence": float,                      // 0.0–1.0
@@ -93,7 +95,7 @@ The investigation JSON has a fixed three-section schema:
 
 ```jsonc
 {
-  "sketch_id": int,
+  "sketch_id": str,
   "is_complete": bool,
   "iterations_used": int,
   "overview": {
@@ -158,7 +160,7 @@ After presenting the result, the analyst may ask follow-up questions in the same
 
 - If the follow-up is a refinement of the same question (e.g., "dig deeper into the RDP finding"), run `ghost` again with `--resume` so the checkpoint and previously discovered entities carry over.
 - If the follow-up is a distinct question, run a fresh investigation without `--resume`.
-- If the analyst asks to open a specific saved view, tell them the view name from the evidence refs — they can open it directly in Timesketch.
+- If the analyst asks to open specific evidence, give them the link from the evidence ref (it opens the Timesketch events page with the query), or the tag name to search for (`tag:"<name>"`).
 - If the analyst asks about the tool itself (how it decomposes, what agents are available, config format), read the relevant files in the project (`ghost_investigator/agents/*`, `CLAUDE.md`) to answer accurately.
 
 ## Step 4b — Hints and side questions while a run is going
@@ -182,7 +184,7 @@ A full investigation takes minutes. To let the analyst steer it, start the Step 
 ## Step 5 — Edge cases
 
 - **No sketch ID**: ask the analyst.
-- **Authentication error**: surface the error verbatim; suggest checking `~/.timesketchrc` or `--host/--username/--password`.
+- **Authentication error**: surface the error verbatim; suggest checking `TIMESKETCH_API_KEY` and `TIMESKETCH_SERVER_URL` (or `--server`).
 - **Empty `investigation` array**: the decomposer produced no sub-questions. The CLI still returns valid JSON; `overall_outcome` will be `"open"` and `executive_summary` should explain why. Render that — do not say "investigation failed".
 - **All hypotheses INCONCLUSIVE**: the sketch lacked the data needed to test the hypotheses. Surface each `INCONCLUSIVE` outcome's rationale and the `data_gap_notes` from the matching Details entry; tell the analyst what to ingest to close the gap.
 - **JSON parse error**: show stderr and the first 500 characters of stdout for debugging; do not hallucinate a fake result.
@@ -191,14 +193,14 @@ A full investigation takes minutes. To let the analyst steer it, start the Step 
 ## Example session
 
 ```
-User: investigate sketch 42 for lateral movement
-Claude: [runs ghost --sketch-id 42 --question "Were there lateral movement events?" --json-output --quiet]
+User: investigate sketch AB12CD34EF for lateral movement
+Claude: [runs ghost --sketch-id AB12CD34EF --question "Were there lateral movement events?" --json-output --quiet]
         [parses JSON, shows the Overview line + three Investigation entries:
          Q1: PROVED — RDP session from 10.0.0.5 to DC-01 (confidence 90%)
          Q2: PROVED — Cached creds reused on three hosts (confidence 75%)
          Q3: INCONCLUSIVE — SMB enumeration not testable (Sysmon missing)
          Surfaces saved-search view names on request.]
 User: dig deeper into the RDP session — who authenticated?
-Claude: [runs ghost --sketch-id 42 --question "Who authenticated the RDP session from 10.0.0.5 to DC-01?" --resume --json-output --quiet]
+Claude: [runs ghost --sketch-id AB12CD34EF --question "Who authenticated the RDP session from 10.0.0.5 to DC-01?" --resume --json-output --quiet]
         [renders the follow-up result]
 ```

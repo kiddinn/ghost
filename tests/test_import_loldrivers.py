@@ -54,10 +54,10 @@ def _driver(**over):
 
 
 def _query(template: dict) -> str:
-    """The template's query as Lucene."""
+    """The template's query as TSQ."""
     from ghost_investigator.backends import filters
-    from ghost_investigator.backends.opensearch import compile_lucene
-    return compile_lucene(filters.from_dict(template['filter']))
+    from ghost_investigator.backends.timesketch.dialect import compile_tsq
+    return compile_tsq(filters.from_dict(template['filter']))
 
 
 class TestConvertDriver:
@@ -68,8 +68,8 @@ class TestConvertDriver:
         assert t['source'] == 'loldrivers'
         assert t['category'] == 'privilege_escalation'
         assert t['mitre_techniques'] == ['T1068']
-        assert 'filename:"RWTKrl.sys"' in _query(t)
-        assert 'message:"{0}"'.format('a' * 64) in _query(t)
+        assert '"filename":*RWTKrl.sys*' in _query(t)
+        assert '"message":*{0}*'.format('a' * 64) in _query(t)
         assert t['forensic_weight'] == 0.5
         assert t['data_types'] == [
             'windows:evtx:record', 'winreg',
@@ -81,7 +81,7 @@ class TestConvertDriver:
             'SHA256': 'b' * 64,
         }])
         t = imp.convert_driver(d)
-        assert _query(t) == 'message:"{0}"'.format('b' * 64)
+        assert _query(t) == '"message":*{0}*'.format('b' * 64)
 
     def test_placeholder_filename_excluded(self):
         # driver_<hex>.sys is an upstream placeholder, not a
@@ -92,8 +92,8 @@ class TestConvertDriver:
         }])
         t = imp.convert_driver(d)
         assert 'driver_090d409f' not in _query(t)
-        assert 'filename:' not in _query(t)
-        assert 'message:' in _query(t)
+        assert '"filename":' not in _query(t)
+        assert '"message":' in _query(t)
 
     def test_no_indicators_skipped(self):
         d = _driver(KnownVulnerableSamples=[{

@@ -42,16 +42,14 @@ if TYPE_CHECKING:
     from ghost_investigator.sigs.common_models import (
         EvidenceRef,
     )
-    from ghost_investigator.backends.opensearch.tools import (
-        TimesketchTools,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
 
 
 logger = logging.getLogger(__name__)
 
 
 def fetch_events_for_ref(
-    ts_tools: 'TimesketchTools',
+    ts_tools: 'SketchTools',
     ref: 'EvidenceRef',
     sample_size: int,
 ) -> tuple[list[dict], str | None]:
@@ -61,7 +59,7 @@ def fetch_events_for_ref(
     returns up to ``sample_size`` raw event dicts.
 
     Args:
-        ts_tools: ``TimesketchTools`` for the authenticated
+        ts_tools: ``SketchTools`` for the authenticated
             sketch.
         ref: The ``EvidenceRef`` produced by the investigation.
             Its ``tag`` is the query key.
@@ -95,13 +93,7 @@ def fetch_events_for_ref(
         ),
     )
     try:
-        # ``execute_search_raw`` returns (df, raw_events, search).
-        # The raw event dicts are what we want for table
-        # rendering; the DataFrame would force a second pass to
-        # reconstruct per-row dicts.
-        _, raw_events, _ = (
-            ts_tools._executor.execute_search_raw(spec)
-        )
+        _, rows = ts_tools.search_events(spec)
     except (
         ValueError, RuntimeError, AttributeError, OSError,
     ) as exception:
@@ -111,37 +103,7 @@ def fetch_events_for_ref(
         )
         return [], 'Re-query failed: {0!s}'.format(exception)
 
-    events = [_flatten_event(e) for e in raw_events[:sample_size]]
+    events = [
+        {**fields, '_id': ref.event_id} for ref, fields in rows[:sample_size]
+    ]
     return events, None
-
-
-_OPENSEARCH_META_KEYS: frozenset[str] = frozenset({
-    '_index', '_type', '_score', '_routing', '_version',
-})
-
-
-def _flatten_event(event: dict) -> dict:
-    """Lift the OpenSearch ``_source`` wrapper to top level.
-
-    Timesketch ``_raw_response['objects']`` entries are shaped
-    like ``{'_index': ..., '_id': ..., '_source': {...fields...}}``.
-    Formatters want the real fields at the top level; the
-    OpenSearch metadata is mostly noise except for ``_id`` which
-    is useful for stable row identity.
-
-    When ``_source`` is present and dict-shaped: lifts its keys
-    to the top, preserves ``_id``, drops other metadata.
-    When ``_source`` is missing (event already flat): returns
-    a copy with OpenSearch metadata stripped.
-    """
-    source = event.get('_source')
-    if isinstance(source, dict):
-        out = dict(source)
-        event_id = event.get('_id')
-        if event_id is not None and '_id' not in out:
-            out['_id'] = event_id
-        return out
-    return {
-        k: v for k, v in event.items()
-        if k not in _OPENSEARCH_META_KEYS
-    }

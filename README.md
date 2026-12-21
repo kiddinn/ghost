@@ -5,9 +5,9 @@
 This is essentially an AI powered Timesketch Investigator...
 
 ## Longer Version
-An AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). Given a sketch ID and a forensic question, it autonomously plans an investigation, queries the timeline data, labels matching events, creates saved views, and writes a structured report — both to your terminal and as a Timesketch Story.
+An AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). Given a sketch ID and a forensic question, it autonomously plans an investigation, queries the timeline data, tags the events behind each finding, and writes a structured report with links back to the evidence in Timesketch.
 
-The tool runs **independently** of the Timesketch server. All communication happens through the `timesketch_api_client`.
+Ghost targets the **rewritten Timesketch server** (FastAPI + ClickHouse). It runs independently of the server and talks to it only through the REST API, writing its queries in TSQ, the server's query language. The older OpenSearch-based Timesketch is not supported.
 
 ---
 
@@ -20,7 +20,7 @@ Question
    │
    ▼
 Schema Explorer  ── discovers fields, data sources, and time range via the API
-   │                (single batched aggregation call; result cached for the session)
+   │                (a handful of TSQ pipe queries; result cached for the session)
    ▼
 Investigator Agent  ── decomposes the question into prioritised sub-questions
    │
@@ -30,8 +30,8 @@ Investigator Agent  ── decomposes the question into prioritised sub-question
 │  │  Memory Agent  ── keyword recall of cross-case forensic patterns     │  │
 │  │  Sketch Context Agent  ── LLM-filtered case knowledge consultation   │  │
 │  │  Platform Expert  ── OS-specific guidance (Windows / macOS / Linux)  │  │
-│  │  Query Expert  ── crafts an OpenSearch query_string or aggregation   │  │
-│  │  TimesketchTools  ── executes the query, labels events, saves view   │  │
+│  │  Query Expert  ── crafts a TSQ query or a neutral aggregation        │  │
+│  │  SketchTools  ── runs it on the backend, tags the cited events       │  │
 │  │  PandasTools  ── summarises results locally (no raw events to LLM)   │  │
 │  │  → SubQuestionFinding (status, confidence + explanation, EvidenceRef)│  │
 │  │  Memory Agent  ── learns cross-case forensic patterns                │  │
@@ -39,7 +39,7 @@ Investigator Agent  ── decomposes the question into prioritised sub-question
 │  └──────────────────────────────────────────────────────────────────────┘  │
 │                                                                             │
 │  Investigator Agent  ── assesses whether the question is answered           │
-│    ├── complete → Reporter Agent → report + Timesketch Story               │
+│    ├── complete → Reporter Agent → report (markdown / HTML / JSON)         │
 │    └── gaps remain → generate follow-up questions → next iteration         │
 └─────────────────────────────────────────────────────────────────────────────┘
    ▼
@@ -52,16 +52,16 @@ Each iteration can generate follow-up questions to fill gaps. The loop stops whe
 
 Every sub-question finding carries an `EvidenceRef`:
 
-- **Saved view** — a named search saved in Timesketch so an analyst can open it and inspect the raw events.
-- **Event label** — a short label (e.g. `ai-inv-lateral-movement-ab1c2d`) applied to every matching event in the timeline so they are permanently tagged and filterable.
+- **Evidence link** — a link to the Timesketch events page with the query that found the evidence, so an analyst can open it and inspect the raw events.
+- **Event tag** — a short tag (e.g. `ai-inv-lateral-movement-ab1c2d`) added to every cited event through the annotations API and marked as written by an agent, so the events stay findable with `tag:"<name>"`.
 
-The final Timesketch Story contains the full narrative report as structured blocks, with saved searches embedded inline alongside the findings — so analysts can verify AI conclusions without leaving the Story view. Only saved searches with at least one matching event are embedded.
+The markdown, HTML and JSON reports re-query those tags to inline sample events next to each finding, so analysts can verify AI conclusions. (The current server has no saved searches or stories; when a server offers stories, `--report story` writes one.)
 
 ### Token efficiency
 
 Raw events are never sent to any LLM. `PandasTools` summarises query results locally (value distributions, event counts, sample rows) and only the summary reaches the agents.
 
-Schema discovery issues a single batched aggregation request covering time range, data sources, and all field samples simultaneously — no per-field API calls.
+Schema discovery takes five requests (field names, event count, time span, top data types, and one `| stats` query sampling every field) — no per-field API calls.
 
 Case knowledge consultation happens per sub-question — an LLM call selects only the stored facts relevant to that specific question, producing targeted query hints.
 
@@ -69,71 +69,55 @@ Case knowledge consultation happens per sub-question — an LLM call selects onl
 
 ## Architecture
 
-```
-investigator/
-├── setup.py
-├── requirements.txt
-└── ghost_investigator/
-    ├── investigator_config.yaml    # Default config — copy and customise
-    ├── config.py                   # YAML → InvestigatorConfig; builds dspy.LM per agent
-    ├── signatures.py               # DSPy Signatures + Pydantic output models
-    ├── forensic_knowledge.py       # _DATA_TYPE_MAP, TACTIC_TO_ARTEFACTS, QueryTemplateLibrary, TIMESKETCH_QUERY_REFERENCE
-    ├── base_agent.py               # BaseInvestigatorAgent with _use_lm() context manager
-    ├── manager.py                  # AgentManager registry
-    ├── paths.py                    # Platform-aware data directory paths
-    ├── text_utils.py               # keyword_similarity() for follow-up dedup
-    ├── pipeline.py                 # run_investigation() — top-level entry point
-    ├── cli.py                      # ghost CLI (click)
-    ├── data/
-    │   ├── query_templates.yaml    # ~65 proven forensic query templates (MITRE-tagged)
-    │   ├── macos_artifacts.yaml    # macOS forensic artefact reference
-    │   └── linux_artifacts.yaml    # Linux forensic artefact reference
-    ├── agents/
-    │   ├── orchestrator.py         # InvestigatorOrchestrator — iteration loop, HITL hooks, entity tracking, hypothesis management
-    │   ├── schema_explorer.py      # Discovers fields via API + one LLM call → SchemaSummary with data_coverage_summary
-    │   ├── investigator_agent.py   # ATT&CK-aware decomposition, gap assessment, strategic follow-up with LLM dedup
-    │   ├── query_expert.py         # Crafts OpenSearch queries with cardinality hints; fuzzy field-name validation; range/regex/tag support
-    │   ├── reporter.py             # Compiles tiered Markdown report + Story
-    │   ├── action_agent.py         # Direct sketch mutations: label / unlabel / create view
-    │   ├── experts/                # Platform expert plugin layer (one file per OS)
-    │   │   ├── base.py             # PlatformExpert Protocol + PlatformExpertBase scoring mixin
-    │   │   ├── registry.py         # @register decorator, lookup/all_experts/score_all
-    │   │   ├── windows.py          # Windows Event ID + Sysmon DB with MITRE technique mapping (SQLite + LLM)
-    │   │   ├── macos.py            # macOS forensics expert (SQLite artefact DB + LLM)
-    │   │   └── linux.py            # Linux forensics expert (SQLite artefact DB + LLM)
-    │   ├── memory_agent.py         # Cross-case forensic memory — reusable patterns across investigations
-    │   └── sketch_context.py       # Case knowledge — per-sketch facts with LLM consult + TTL cleanup
-    └── tools/
-        ├── timesketch_tools.py     # All Timesketch API calls; two-phase execute_query_raw + save_evidence; time_window injection
-        └── pandas_tools.py         # Local result summarisation — no LLM calls
+The full module map is in [`.claude/docs/architecture.md`](.claude/docs/architecture.md). The parts that matter for orientation:
 
-.claude/skills/investigate/
-└── SKILL.md                       # Claude Code skill: shells out to ghost --json-output
+```
+ghost_investigator/
+├── pipeline.py              # run_investigation(), make_tools() — programmatic entry points
+├── cli/                     # ghost CLI (click) and report formatters (story, markdown, json, html)
+├── graph/                   # The investigation loop as a Burr graph
+├── agents/                  # Schema explorer, investigator, query expert, reporter, verifier, platform experts, memory
+├── agentic/                 # Tool-using sub-question worker with cited findings
+├── sketch_tools.py          # Backend-neutral query dispatch, in-run dedup, session cache, evidence tagging
+├── backends/
+│   ├── base.py, filters.py  # SearchBackend contract and the neutral filter IR
+│   └── timesketch/          # The rewritten Timesketch: REST client, TSQ dialect, LLM-query repair
+├── tools/pandas_tools.py    # Local result summarisation — no LLM calls
+└── data/                    # Query templates, playbooks, artefact references (TSQ / neutral filters)
+
+evals/                       # Live-model evals over a fake Timesketch server that evaluates TSQ
+.claude/skills/investigate/  # Claude Code skill: shells out to ghost --json-output
 ```
 
 ### Key components
 
 | Component | Role |
 |-----------|------|
-| `InvestigatorOrchestrator` | Runs the investigation loop; coordinates all agents and tools |
-| `SchemaExplorerAgent` | Issues one batched API call covering time range, data sources, and all field samples; one LLM call to produce a `SchemaSummary` |
+| `SchemaExplorerAgent` | Turns the backend's schema description (fields, sample values, data sources, time range) into a `SchemaSummary` with one LLM call |
 | `InvestigatorAgent` | ATT&CK-aware decomposition (classifies tactics, builds kill-chain checklist), assesses completeness, generates strategic follow-ups with temporal/causal/blast-radius pivots |
-| `QueryExpertAgent` | Produces a `QuerySpec` (Lucene query_string or aggregation DSL) for each sub-question; validates range queries, regex, tags/labels; recalls proven templates from `QueryTemplateLibrary` |
+| `QueryExpertAgent` | Produces a `QuerySpec` (a TSQ query, or a neutral aggregation) for each sub-question; recalls proven templates from `QueryTemplateLibrary`. LLM-written TSQ is repaired in code before it runs (see below) |
 | `WindowsExpertAgent` | Optional. Combines a local SQLite database of Windows Security + Sysmon Event IDs (with MITRE technique mapping) with LLM knowledge |
 | `MacOSExpertAgent` | Optional. Combines a SQLite artefact database (~80 macOS artefacts) with LLM forensic knowledge |
-| `MemoryAgent` | Optional. **Cross-case forensic memory** — maintains a SQLite database of generalizable patterns pre-seeded with ~60 built-in artifacts covering Windows, macOS, and Linux. Keyword-based recall (no LLM) hints the query expert; LLM-based learning persists novel, case-agnostic findings for future investigations |
-| `SketchContextAgent` | Optional. **Case knowledge agent** — stores case-specific facts (usernames, hostnames, paths, tools) discovered during investigation. Per-sub-question `consult()` uses an LLM call to select only relevant facts and produce query refinement hints. Learning happens every iteration. Entries expire after a configurable TTL (default 90 days) |
+| `MemoryAgent` | Optional. **Cross-case forensic memory** — maintains a SQLite database of generalizable patterns pre-seeded with built-in artifacts covering Windows, macOS, and Linux. Keyword-based recall (no LLM) hints the query expert; LLM-based learning persists novel, case-agnostic findings for future investigations |
+| `SketchContextAgent` | Optional. **Case knowledge agent** — stores case-specific facts (usernames, hostnames, paths, tools) discovered during investigation. Per-sub-question `consult()` uses an LLM call to select only relevant facts and produce query refinement hints. Entries expire after a configurable TTL (default 90 days) |
 | `ReporterAgent` | Compiles all `SubQuestionFinding` objects into an `InvestigationReport` with executive summary and recommendations |
-| `TimesketchTools` | Executes searches and aggregations, applies event labels, saves named views, creates the final multi-block Story, and maintains a per-session query cache |
+| `SketchTools` | Runs searches and aggregations on the sketch's backend, tags evidence, records evidence links, and keeps a per-session query cache |
+| `TimesketchBackend` | The REST client side: paged search, TSQ pipe aggregations and coverage, event annotations (tags, comments) |
 | `PandasTools` | Summarises DataFrames locally; the only thing the LLM sees is the summary |
+
+### TSQ, and why queries get repaired
+
+TSQ looks like Lucene but differs in ways that run without error and return the wrong events: `field:value` matches the *whole* value, an unquoted field name the sketch lacks silently becomes a free-text search, `message:*net user*` means `message:*net AND user*`, and `||` starts a pipe. Models trained on years of Lucene write all of these, so Ghost rewrites them before a query runs (`backends/timesketch/hygiene.py`): free-text fields get substring matches, multi-word substrings become regexes, field names are quoted, and unknown fields are corrected or dropped. The prompt's query reference lists the traps first.
 
 ### Two operating modes
 
 **Standalone (CLI / script)**
 
 ```python
+from ghost_investigator.backends.timesketch import connect
 from ghost_investigator.service import InvestigationService
 
+sketch  = connect('AB12CD34EF')   # server and key from TIMESKETCH_SERVER_URL / TIMESKETCH_API_KEY
 service = InvestigationService(config_path='my_config.yaml')
 result  = service.run_once(sketch, "Were there any lateral movement events?")
 
@@ -160,11 +144,21 @@ service.run_service(MyQueue(), poll_interval=5.0)
 ## Installation
 
 ```bash
-cd investigator
 pip install -e .
 ```
 
 The entry point `ghost` is registered automatically.
+
+### Connecting to Timesketch
+
+Create an API key in the Timesketch web UI (your profile page), then:
+
+```bash
+export TIMESKETCH_SERVER_URL=https://timesketch.example.com
+export TIMESKETCH_API_KEY=...
+```
+
+The server can also come from `--server` or `timesketch.server_url` in the config. The API key is only read from the environment, never from the config file. The sketch ID is the 10-character ID after `/sketch/` in the sketch's URL (e.g. `AB12CD34EF`).
 
 ---
 
@@ -177,6 +171,13 @@ cp ghost_investigator/investigator_config.yaml ~/my_investigator_config.yaml
 ```
 
 Point the tool at your config via `--config` or the `INVESTIGATOR_CONFIG` environment variable.
+
+```yaml
+timesketch:
+  server_url: https://timesketch.example.com
+  ui_url: https://timesketch.example.com   # only if the web UI is on another host
+  verify_tls: true                         # false, or a path to a CA bundle
+```
 
 ### Supported LLM providers
 
@@ -241,16 +242,16 @@ investigation:
 ### Single question
 
 ```bash
-# Credentials from ~/.timesketchrc
-ghost --sketch-id 42 \
+# Server and API key from TIMESKETCH_SERVER_URL / TIMESKETCH_API_KEY
+ghost --sketch-id AB12CD34EF \
     --question "Were there any lateral movement events?"
 
-# Explicit credentials + custom config
-ghost --sketch-id 42 \
-    --host https://ts.corp.example.com \
-    --username analyst \
+# Explicit server, custom config, markdown report to a file
+ghost --sketch-id AB12CD34EF \
+    --server https://ts.corp.example.com \
     --question "Identify all persistence mechanisms used." \
-    --config ~/my_investigator_config.yaml
+    --config ~/my_investigator_config.yaml \
+    --report markdown --output report.md
 ```
 
 ### Interactive session
@@ -258,9 +259,9 @@ ghost --sketch-id 42 \
 Omit `--question` to enter interactive mode. Each follow-up question reuses the schema from the previous run and passes earlier findings as context, so the agent focuses on what remains unanswered:
 
 ```bash
-ghost --sketch-id 42
+ghost --sketch-id AB12CD34EF
 
-  Interactive investigation session — sketch 42
+  Interactive investigation session — sketch AB12CD34EF
   Type your forensic question and press Enter. Type 'quit' to exit.
 
   Question > Were there any lateral movement events?
@@ -279,19 +280,21 @@ ghost --sketch-id 42
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--sketch-id` | required | Timesketch sketch ID |
+| `--sketch-id` | required | Sketch's 10-character ID (from its URL) |
 | `--question` | — | Question to investigate; omit for interactive mode |
-| `--host` | `~/.timesketchrc` | Timesketch server URL |
-| `--username` | `~/.timesketchrc` | Timesketch username |
-| `--password` | `~/.timesketchrc` | Timesketch password |
+| `--server` (alias `--host`) | `TIMESKETCH_SERVER_URL`, then `timesketch.server_url` | Timesketch server URL. The API key comes from `TIMESKETCH_API_KEY` |
 | `--config` | built-in template | Path to investigator YAML config |
 | `--quiet` | off | Suppress progress output |
 | `--verbose` | off | Enable debug logging |
 | `--explain` | off | Write a JSONL audit log of every LLM decision to the session cache |
 | `--resume` | off | Resume from the latest checkpoint for this sketch (iteration, findings, entities carry over) |
 | `--hitl / --no-hitl` | `--no-hitl` | Enable human-in-the-loop prompts at post-decomposition, post-finding (confidence ≥ 0.7), and pre-follow-up decision points; requires an interactive TTY |
-| `--json-output` | off | Emit the `InvestigationResult` as JSON to stdout instead of pretty-printed Markdown |
-| `--output FILE` | — | Write the JSON result to `FILE` (implies structured output) |
+| `--report FORMAT` | `story` | `story`, `markdown`, `json` or `html`; repeatable. `story` prints the markdown report on servers without stories |
+| `--output FILE` | — | Write the chosen format to `FILE` (required for `html`) |
+| `--save / --no-save` | full: save, quick: no | Whether to tag evidence in the sketch during the run |
+| `--json-output` | off | Deprecated alias for `--report json` |
+
+See [`.claude/docs/commands.md`](.claude/docs/commands.md) for the rest (`--quick`, `--full`, `--hint`, `--ask`, `--case-context`, OpenRelik flags, ...).
 
 ---
 
@@ -299,10 +302,12 @@ ghost --sketch-id 42
 
 For every investigation the tool:
 
-1. **Prints the full report to stdout** — executive summary, detailed findings in Markdown, and recommendations.
-2. **Saves a Story to Timesketch** — structured multi-block report with embedded saved searches (only for queries that returned results) alongside the narrative text, for easy analyst review.
-3. **Labels matching events** — each finding gets a label like `ai-inv-<slug>-<hash>` applied to every event that matched the query.
-4. **Creates named views** — a saved search is created for each sub-question so analysts can open it in the Timesketch UI and independently verify the AI conclusions.
+1. **Prints the report** — overview, per-sub-question investigation and details, with recommendations — or writes it as markdown, HTML or JSON with `--report` / `--output`.
+2. **Tags the cited events** — each finding's evidence gets a tag like `ai-inv-<slug>-<hash>` through the annotations API, marked as written by an agent (with `--no-save`, nothing is written). Ghost never stars events (the server reserves stars for people).
+3. **Links to the evidence** — every evidence reference carries a link that opens the matching events in the Timesketch UI, so analysts can independently verify the AI conclusions.
+4. **Records a run summary** locally in `last_jobs/<sketch_id>.json` under the data directory.
+
+If the server does not offer the annotations API yet, Ghost says so once and keeps the evidence in its own report.
 
 ---
 
@@ -318,9 +323,9 @@ All persistent data lives under the platform-appropriate user data directory:
 
 ### Cross-case forensic memory
 
-`MemoryAgent` stores generalizable, case-agnostic forensic patterns in `forensic_memory.db`. Created automatically on first run and pre-seeded with ~60 built-in artifacts covering Windows, macOS, and Linux execution, persistence, lateral movement, credential access, discovery, and exfiltration. The database grows with every investigation. Only cross-case knowledge is stored — case-specific facts belong in the sketch context.
+`MemoryAgent` stores generalizable, case-agnostic forensic patterns in `forensic_memory.db`. Created automatically on first run and pre-seeded with built-in artifacts covering Windows, macOS, and Linux execution, persistence, lateral movement, credential access, discovery, and exfiltration. The database grows with every investigation. Only cross-case knowledge is stored — case-specific facts belong in the sketch context.
 
-Override path: `FORENSIC_MEMORY_DB` environment variable.
+Override path: `FORENSIC_MEMORY_DB` environment variable. A database from an OpenSearch-era version is migrated on first open: learned Lucene queries are translated to TSQ once.
 
 ### Case knowledge (sketch context)
 
@@ -362,7 +367,7 @@ Each investigation session writes a timestamped cache directory under `cache/ses
 - `query_NNN_type_slug.csv` — raw results for each executed query
 - `audit_log.jsonl` — JSONL audit log of every agent decision (only when `--explain` is used)
 
-If a query is re-executed within the same session (same type, query, fields), the cached CSV is returned without hitting the API. The cache is deleted automatically when the session ends.
+If a query is re-executed within the same session (same type, normalised query, fields), the cached CSV is returned without hitting the API. The cache is deleted automatically when the session ends (`--explain` keeps it).
 
 ---
 
@@ -373,7 +378,7 @@ If a query is re-executed within the same session (same type, query, fields), th
 3. Call `AgentManager.register_agent(YourAgent)` at module level.
 4. Import the module in `AgentManager.create_default_agents()`.
 
-For **platform expert agents** that provide per-sub-question context, implement a `get_context(sub_question, schema) -> PlatformContext` method and register detection keywords in `orchestrator.py`. The orchestrator calls the expert automatically before each query-crafting step.
+For **platform expert agents** that provide per-sub-question context, add a module under `agents/experts/` implementing the `PlatformExpert` protocol and decorate it with `@register`; the loop scores experts against each sub-question and asks the best match before query crafting.
 
 All agent LLM calls go through `self._use_lm()` — a context manager that activates the agent's configured model for the duration of the DSPy call.
 
@@ -381,19 +386,19 @@ All agent LLM calls go through `self._use_lm()` — a context manager that activ
 
 ## Claude Code integration
 
-A user-invocable skill ships at `.claude/skills/investigate/SKILL.md`. From inside Claude Code you can run `/investigate --sketch 42 Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings grouped by confidence tier (Key / Supporting / Inconclusive) directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
+A user-invocable skill ships at `.claude/skills/investigate/SKILL.md`. From inside Claude Code you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings grouped by confidence tier (Key / Supporting / Inconclusive) directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
 
 ---
 
 ## Investigation quality features
 
-- **Confidence tiers.** Every `SubQuestionFinding` is classified as `key`, `supporting`, or `inconclusive` via `finding_tier()`. The CLI, report, and Timesketch Story all group findings by tier so analysts see high-confidence results first.
+- **Confidence tiers.** Every `SubQuestionFinding` is classified as `key`, `supporting`, or `inconclusive` via `finding_tier()`. The CLI and reports group findings by tier so analysts see high-confidence results first.
 - **Entity-driven follow-ups.** Discovered entities (usernames, hostnames, IPs, process names) accumulate in `state.entities_discovered` across iterations. The follow-up generator uses temporal, causal, and blast-radius pivots on discovered entities.
 - **ATT&CK-aware decomposition.** Questions are classified into MITRE ATT&CK tactics; a kill-chain evidence checklist is built from available schema data to guide sub-question generation.
-- **Hypothesis tracking.** One hypothesis per ATT&CK tactic, updated every iteration. Contradicted hypotheses are marked but retained. Displayed in the CLI report and Timesketch Story.
-- **Query template library.** ~65 proven forensic query templates recalled by keyword and MITRE technique match. Templates are filtered by available schema data types.
+- **Hypothesis tracking.** One hypothesis per ATT&CK tactic, updated every iteration. Contradicted hypotheses are marked but retained. Displayed in the CLI and the reports.
+- **Query template library.** Proven forensic query templates (hand-written, plus imported Sigma and LOLDrivers rules as neutral filters) recalled by keyword and MITRE technique match, filtered by the sketch's data types.
 - **Mid-iteration correlation.** When ≥3 new findings accumulate, cross-finding correlation runs automatically without waiting for the iteration boundary.
 - **Follow-up dedup without an LLM call.** A follow-up with the same intent and entities as a planned question is dropped; entity-less ones are dropped at keyword Jaccard ≥ 0.6.
 - **Structured negative findings.** When a query returns nothing, the finding records `attempted_queries` and a `data_gap_notes` explanation that distinguishes "data type not ingested" from "query too narrow" — the schema is consulted locally before declaring a gap.
 - **Agentic sub-question worker.** Each sub-question runs a tool-using worker (search, aggregate, coverage, record_finding) with turn, query and token caps. Findings cite the events they rest on, and only cited events are tagged in Timesketch.
-- **Direct actions.** `run_request()` classifies input via `ClassifyRequest`; short mutation commands ("label these events as phishing", "create a view for X") route to `ActionAgent` instead of the full investigation loop.
+- **Direct actions.** `run_request()` classifies input via `ClassifyRequest`; short mutation commands ("label these events as phishing", "create a view for X") route to `ActionAgent` instead of the full investigation loop. Labels are stored as tags; a "view" is an events-page link.

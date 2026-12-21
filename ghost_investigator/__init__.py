@@ -15,21 +15,22 @@
 
 Standalone multi-agent forensic investigation tool.
 
-Communicates exclusively via the timesketch_api_client; no direct
-OpenSearch or database access is required.
+Talks to Timesketch only through its REST API; no direct
+database access is required.
 
 Typical usage as a library::
 
-    from timesketch_api_client import config as ts_config
     from ghost_investigator import run_investigation
+    from ghost_investigator.backends.timesketch import connect
 
-    api = ts_config.get_client()
-    sketch = api.get_sketch(42)
+    # Server and API key default to TIMESKETCH_SERVER_URL and
+    # TIMESKETCH_API_KEY.
+    sketch = connect('AB12CD34EF')
     result = run_investigation(sketch=sketch, question='...')
 
 CLI usage::
 
-    ghost --sketch-id 42 \
+    ghost --sketch-id AB12CD34EF \
         --question "Were there any lateral movement events?"
 """
 

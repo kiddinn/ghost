@@ -1,6 +1,6 @@
 # Forensic query template library for Timesketch.
 #
-# Each template is a proven OpenSearch/Lucene query pattern
+# Each template is a proven query pattern (a neutral filter, or TSQ)
 # that the Query Expert can adapt verbatim or modify to fit
 # a specific sub-question. Templates are recalled by keyword
 # and MITRE technique match against the sub-question.
@@ -769,7 +769,7 @@ templates:
       Unusually long DNS queries or high query volume
       suggesting DNS tunneling.
     query_string: >-
-      data_type:"dns:query" AND message:/[a-z0-9]{30,}/
+      "data_type":"dns:query" AND "message":/[a-z0-9]{30,}/
     data_types:
       - "dns:query"
     mitre_techniques:

@@ -61,7 +61,7 @@ logger = logging.getLogger(
 class InvestigationJobContext:
     """A single investigation job with its runtime context."""
 
-    sketch_id: int
+    sketch_id: str
     question: str
     sketch: object = None
     config_path: str | None = None
@@ -150,7 +150,7 @@ class InvestigationService:
         """Run a single fresh investigation.
 
         Args:
-            sketch (object): timesketch_api_client Sketch
+            sketch (object): ``backends.timesketch.Sketch``
                 instance.
             question (str): The forensic investigation
                 question.
@@ -195,7 +195,7 @@ class InvestigationService:
         re-asking answered questions.
 
         Args:
-            sketch (object): timesketch_api_client Sketch
+            sketch (object): ``backends.timesketch.Sketch``
                 instance.
             question (str): The follow-up forensic question.
             previous_result (object): InvestigationResult
@@ -290,7 +290,7 @@ class InvestigationService:
                     continue
 
                 logger.info(
-                    'Processing job: sketch=%d,'
+                    'Processing job: sketch=%s,'
                     ' question=%r',
                     job.sketch_id,
                     job.question,

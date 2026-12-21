@@ -13,23 +13,24 @@
 # limitations under the License.
 """The contract every ``SearchBackend`` must satisfy.
 
-Runs against the OpenSearch backend (real ``tools/ts`` code over the
-eval engine's fake ``timesketch_api_client``) and the in-memory
-backend, whose dialect is not Lucene. Queries are written as
-``FilterExpr`` so the same test drives both.
+Runs against the Timesketch backend (real ``backends/timesketch`` code
+over the eval engine's fake REST server, which evaluates TSQ) and the
+in-memory backend, whose dialect is JSON filters. Queries are written
+as ``FilterExpr`` so the same test drives both.
 """
 
 import pandas as pd
 import pytest
 
-from evals.engine import backend as memory_backend
-from evals.engine import sketch as fake_sketch
+from evals.engine import backend as memory_backend  # noqa: F401 (registers "memory")
+from evals.engine import server as fake_server
 from ghost_investigator import backends
 from ghost_investigator.backends import filters
 from ghost_investigator.config import InvestigationConfig
 from ghost_investigator.config import InvestigatorConfig
 from ghost_investigator.config import ModelConfig
-from ghost_investigator.backends.opensearch.tools import TimesketchTools
+from ghost_investigator.backends.timesketch import sketch as ts_sketch
+from ghost_investigator.pipeline import make_tools
 
 _EVTX = 'windows:evtx:record'
 _SSH = 'linux:syslog:ssh'
@@ -59,19 +60,19 @@ _CONFIG = InvestigatorConfig(
 )
 
 
-@pytest.fixture(params=['opensearch', 'memory'])
-def backend(request, tmp_path):
+def _sketch():
+    server = fake_server.FakeServer(
+        fake_server.from_fixture(_EVENTS), evaluate=True)
+    return ts_sketch.connect(fake_server.SKETCH, 'https://ts.example',
+                             fake_server.API_KEY, session=server.session)
+
+
+@pytest.fixture(params=['timesketch', 'memory'])
+def backend(request):
     """Each registered backend, loaded with ``_EVENTS``."""
     if request.param == 'memory':
-        yield backends.create('memory', events=_EVENTS)
-        return
-    sketch = fake_sketch.InMemorySketch(_EVENTS)
-    with fake_sketch.patch_timesketch_api(sketch):
-        tools = TimesketchTools(
-            config=_CONFIG, sketch=sketch,
-            cache_dir=tmp_path,
-        )
-        yield backends.create('opensearch', tools=tools)
+        return backends.create('memory', events=_EVENTS)
+    return _sketch().backend()
 
 
 def _ids(result: backends.SearchResult) -> list[str]:
@@ -79,7 +80,7 @@ def _ids(result: backends.SearchResult) -> list[str]:
 
 
 def test_registry_lists_both():
-    assert {'opensearch', 'memory'} <= set(backends.names())
+    assert {'timesketch', 'memory'} <= set(backends.names())
 
 
 def test_conforms_to_protocol(backend):
@@ -256,30 +257,24 @@ def test_dedup_wrapper_memoises_coverage(backend, monkeypatch):
 def test_executor_runs_neutral_aggregations(tmp_path, qtype, aggregation,
                                             expected):
     from ghost_investigator.sigs.query import QuerySpec
-    sketch = fake_sketch.InMemorySketch(_EVENTS)
-    with fake_sketch.patch_timesketch_api(sketch):
-        tools = TimesketchTools(config=_CONFIG, sketch=sketch,
-                                cache_dir=tmp_path)
-        frame = tools.execute_query(QuerySpec(
-            query_type=qtype, aggregation=aggregation, return_fields=[],
-            rationale='t',
-        ))
+    tools = make_tools(_CONFIG, _sketch(), cache_dir=tmp_path)
+    frame = tools.execute_query(QuerySpec(
+        query_type=qtype, aggregation=aggregation, return_fields=[],
+        rationale='t',
+    ))
     assert dict(zip(frame['key'], frame['count'])) == expected
 
 
 def test_executor_histogram_respects_filter_and_window(tmp_path):
     from ghost_investigator.sigs.query import QuerySpec
-    sketch = fake_sketch.InMemorySketch(_EVENTS)
-    with fake_sketch.patch_timesketch_api(sketch):
-        tools = TimesketchTools(config=_CONFIG, sketch=sketch,
-                                cache_dir=tmp_path)
-        frame = tools.execute_query(QuerySpec(
-            query_type='date_histogram',
-            query_string='data_type:"windows:evtx:record"',
-            aggregation={'interval': '1h'},
-            time_window='2024-03-01T10:01:00,*',
-            return_fields=[], rationale='t',
-        ))
+    tools = make_tools(_CONFIG, _sketch(), cache_dir=tmp_path)
+    frame = tools.execute_query(QuerySpec(
+        query_type='date_histogram',
+        query_string='"data_type":"windows:evtx:record"',
+        aggregation={'interval': '1h'},
+        time_window='2024-03-01T10:01:00,*',
+        return_fields=[], rationale='t',
+    ))
     assert list(frame['count']) == [1, 1]
 
 

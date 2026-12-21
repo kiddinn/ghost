@@ -30,7 +30,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BACKEND = 'opensearch'
+DEFAULT_BACKEND = 'timesketch'
 
 _FACTORIES: dict[str, collections.abc.Callable[..., Any]] = {}
 
@@ -110,6 +110,15 @@ def active_dialect():
     return current
 
 
+def activate(dialect) -> None:
+    """Make ``dialect`` active in the current context from now on.
+
+    For entry points that build a backend and then run code-built
+    queries; ``using_dialect`` is the scoped form.
+    """
+    _ACTIVE_DIALECT.set(dialect)
+
+
 @contextlib.contextmanager
 def using_dialect(dialect):
     """Make ``dialect`` active for the duration of the block."""
@@ -128,4 +137,4 @@ def compile_filter(expr) -> str:
 def _load_builtin() -> None:
     """Import the bundled plugins so their ``@register`` runs."""
     # pylint: disable=import-outside-toplevel,unused-import
-    from ghost_investigator.backends import opensearch  # noqa: F401
+    from ghost_investigator.backends import timesketch  # noqa: F401

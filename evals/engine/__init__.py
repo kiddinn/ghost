@@ -11,12 +11,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
 # implied. See the License for the specific language governing
 # permissions and limitations under the License.
-"""In-memory stand-in for the Timesketch search/aggregation backend.
+"""In-memory stand-in for a Timesketch server.
 
-The engine approximates OpenSearch semantics closely enough for
-evaluating LLM-written queries; it is not a reimplementation.
-Known approximations are listed in ``matching.py``. Unsupported
-query features raise ``UnsupportedQueryError`` and are recorded on
-the sketch so eval reports can flag engine gaps rather than blame
-the model.
+``server.FakeServer(evaluate=True)`` serves the REST API from fixture
+events and evaluates TSQ with ``tsq``, closely enough for judging
+LLM-written queries; it is not a reimplementation. Known
+approximations are listed in ``tsq.py``. Unsupported query features
+raise ``UnsupportedQueryError`` and are recorded in the query log so
+eval reports can flag engine gaps rather than blame the model.
 """

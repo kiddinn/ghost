@@ -16,7 +16,7 @@ artifacts:
     records the executable name, run count, up to 8 last-run timestamps, and
     referenced DLLs. A prefetch file proves a binary executed even if it was
     later deleted.
-  opensearch_query: data_type:windows:prefetch
+  query: '"data_type":"windows:prefetch"'
   tags: execution,prefetch,program,run,binary,timeline,deleted
   confidence: 0.95
 - category: execution
@@ -27,8 +27,8 @@ artifacts:
     executables that Windows Application Compatibility checked. Contains full
     path and last-modified time. Appears even for binaries that ran once and
     were deleted.
-  opensearch_query: >-
-    data_type:winreg:appcompatcache OR data_type:windows:registry:appcompatcache
+  query: >-
+    "data_type":"winreg:appcompatcache" OR "data_type":"windows:registry:appcompatcache"
   tags: execution,shimcache,appcompatcache,registry,binary
   confidence: 0.9
 - category: execution
@@ -38,8 +38,8 @@ artifacts:
     C:\Windows\AppCompat\Programs\Amcache.hve records recently executed programs
     including full path, SHA-1 hash, publisher, and first/last execution timestamps.
     SHA-1 allows threat intelligence lookups even if the binary is gone.
-  opensearch_query: >-
-    data_type:windows:amcache OR data_type:windows:registry:amcache
+  query: >-
+    "data_type":"windows:amcache" OR "data_type":"windows:registry:amcache"
   tags: execution,amcache,hash,sha1,binary,first-run
   confidence: 0.92
 - category: execution
@@ -49,7 +49,7 @@ artifacts:
     HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\{GUID}\Count
     contains ROT-13-encoded program names with run count and last execution
     timestamp for GUI apps launched via Explorer.
-  opensearch_query: data_type:winreg:userassist OR key_path:*UserAssist*
+  query: '"data_type":"winreg:userassist" OR "key_path":*UserAssist*'
   tags: execution,userassist,gui,program,run-count,user
   confidence: 0.88
 - category: execution
@@ -60,7 +60,7 @@ artifacts:
     10+) tracks the last execution time of applications per user SID. Covers
     all executables regardless of Prefetch being enabled. Contains full binary
     paths with timestamps.
-  opensearch_query: key_path:*bam\State*
+  query: '"key_path":*bamState*'
   tags: execution,bam,dam,background,windows10,sid,timeline
   confidence: 0.85
 - category: execution
@@ -71,7 +71,7 @@ artifacts:
     is enabled. With command-line auditing (KB3004375) it captures the full
     command line. Fields: New Process Name, Creator Process Name, Creator
     Process ID, Token Elevation Type.
-  opensearch_query: event_identifier:4688 AND data_type:windows:evtx:record
+  query: '"event_identifier":4688 AND "data_type":"windows:evtx:record"'
   tags: execution,process,creation,4688,command-line,chain
   confidence: 0.97
 - category: execution
@@ -82,7 +82,7 @@ artifacts:
     full command line, parent process, current directory, user context, and
     logon session. Richer than Event 4688. Present when Microsoft Sysmon is
     deployed.
-  opensearch_query: event_identifier:1 AND source_name:Microsoft-Windows-Sysmon
+  query: '"event_identifier":1 AND "source_name":*Microsoft-Windows-Sysmon*'
   tags: execution,sysmon,process,hash,command-line,parent,imphash
   confidence: 0.97
 - category: execution
@@ -93,8 +93,8 @@ artifacts:
     after deobfuscation by the PowerShell engine. Log source: Microsoft-Windows-PowerShell/Operational.
     Event 4103 logs module pipeline output. Essential for catching obfuscated
     payloads.
-  opensearch_query: >-
-    event_identifier:4104 AND source_name:Microsoft-Windows-PowerShell
+  query: >-
+    "event_identifier":4104 AND "source_name":*Microsoft-Windows-PowerShell*
   tags: execution,powershell,4104,script-block,logging,obfuscation
   confidence: 0.93
 - category: persistence
@@ -104,7 +104,7 @@ artifacts:
     HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run and RunOnce execute
     commands at system startup for all users. Malware frequently abuses these
     for machine-wide persistence. Equivalent WOW64 path: HKLM\SOFTWARE\Wow6432Node\Microsoft\...
-  opensearch_query: key_path:(*\CurrentVersion\Run OR *\CurrentVersion\RunOnce)
+  query: ("key_path":*CurrentVersionRun* OR "key_path":*CurrentVersionRunOnce*)
   tags: persistence,run,registry,startup,hklm,autorun
   confidence: 0.97
 - category: persistence
@@ -114,7 +114,7 @@ artifacts:
     HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run and RunOnce execute
     at logon for the specific user. Common for user-context malware and RAT
     persistence. Per-user; correlate with the user SID.
-  opensearch_query: key_path:*HKCU*\CurrentVersion\Run*
+  query: '"key_path":*HKCU*CurrentVersionRun*'
   tags: persistence,run,registry,hkcu,user,logon,autorun
   confidence: 0.97
 - category: persistence
@@ -124,8 +124,8 @@ artifacts:
     Security Event 4698 is logged when a scheduled task is created. Includes
     task name, path, trigger, and full XML definition. Event 4702 logs modifications;
     4699 logs deletion. XML definitions also in C:\Windows\System32\Tasks\.
-  opensearch_query: >-
-    event_identifier:(4698 OR 4702 OR 4699) AND data_type:windows:evtx:record
+  query: >-
+    ("event_identifier":4698 OR "event_identifier":4702 OR "event_identifier":4699) AND "data_type":"windows:evtx:record"
   tags: persistence,scheduled-task,4698,4702,xml,trigger
   confidence: 0.95
 - category: persistence
@@ -136,7 +136,7 @@ artifacts:
     service name, image path, start type, and account name. Kernel-mode malware,
     drivers, and tools like PsExec install services. Correlate with 7034 (crashed)
     and 7036 (state change).
-  opensearch_query: event_identifier:7045 AND data_type:windows:evtx:record
+  query: '"event_identifier":7045 AND "data_type":"windows:evtx:record"'
   tags: persistence,service,7045,install,driver,psexec
   confidence: 0.95
 - category: persistence
@@ -147,8 +147,8 @@ artifacts:
     Options\<exe> Debugger value causes the specified program to run whenever
     the target executable launches. Commonly abuses accessibility binaries
     (sethc.exe, utilman.exe, osk.exe) to spawn a privileged shell.
-  opensearch_query: >-
-    key_path:*Image File Execution Options* AND value_name:Debugger
+  query: >-
+    "key_path":*Image* AND File AND Execution AND Options* AND "value_name":*Debugger*
   tags: persistence,ifeo,debugger,accessibility,sethc,utilman
   confidence: 0.93
 - category: persistence
@@ -159,8 +159,8 @@ artifacts:
     execute arbitrary code when conditions are met. Extremely stealthy: no
     registry Run key, no scheduled task. Sysmon Events 19, 20, 21 log subscription
     creation.
-  opensearch_query: >-
-    event_identifier:(19 OR 20 OR 21) AND source_name:Microsoft-Windows-Sysmon
+  query: >-
+    ("event_identifier":19 OR "event_identifier":20 OR "event_identifier":21) AND "source_name":*Microsoft-Windows-Sysmon*
   tags: persistence,wmi,subscription,stealth,eventfilter,consumer
   confidence: 0.9
 - category: persistence
@@ -170,7 +170,7 @@ artifacts:
     HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Userinit (default:
     userinit.exe,) and Shell (default: explorer.exe) execute during logon.
     Appending a path to Userinit or replacing Shell achieves root-timing persistence.
-  opensearch_query: key_path:*Winlogon* AND value_name:(Userinit OR Shell)
+  query: '"key_path":*Winlogon* AND ("value_name":*Userinit* OR "value_name":*Shell*)'
   tags: persistence,winlogon,userinit,shell,logon,registry
   confidence: 0.92
 - category: persistence
@@ -181,7 +181,7 @@ artifacts:
     lists DLLs loaded into every process that loads user32.dll. Effective
     global DLL injection. Requires disabling Secure Boot on modern Windows.
     Still seen in older environments.
-  opensearch_query: value_name:AppInit_DLLs
+  query: '"value_name":*AppInit_DLLs*'
   tags: persistence,appinit,dll,injection,user32,global
   confidence: 0.88
 - category: lateral_movement
@@ -192,8 +192,8 @@ artifacts:
     shares, named pipes, and SMB resources. Key fields: Account Name, Account
     Domain, Source Network Address, Logon Process (NtLmSsp or Kerberos). Filter
     on uncommon source IPs and off-hours timestamps.
-  opensearch_query: >-
-    event_identifier:4624 AND logon_type:3 AND data_type:windows:evtx:record
+  query: >-
+    "event_identifier":4624 AND "logon_type":3 AND "data_type":"windows:evtx:record"
   tags: lateral-movement,logon,network,smb,type3,4624
   confidence: 0.95
 - category: lateral_movement
@@ -204,8 +204,8 @@ artifacts:
     session. Source Network Address holds the originating IP. Correlate with
     Event 4778 (session reconnect) and 4779 (session disconnect) for the full
     RDP session timeline.
-  opensearch_query: >-
-    event_identifier:4624 AND logon_type:10 AND data_type:windows:evtx:record
+  query: >-
+    "event_identifier":4624 AND "logon_type":10 AND "data_type":"windows:evtx:record"
   tags: lateral-movement,rdp,remote-desktop,logon,type10,4624
   confidence: 0.95
 - category: lateral_movement
@@ -216,7 +216,7 @@ artifacts:
     (runas, net use /user:, WMI with alternate creds, pass-the-hash tools).
     Fields: Account Who Logged On (attacker), Account Whose Credentials Were
     Used (target), Target Server, Process Name.
-  opensearch_query: event_identifier:4648 AND data_type:windows:evtx:record
+  query: '"event_identifier":4648 AND "data_type":"windows:evtx:record"'
   tags: lateral-movement,credential,4648,runas,explicit,pth
   confidence: 0.93
 - category: lateral_movement
@@ -226,8 +226,8 @@ artifacts:
     Event 4769 logs Kerberos TGS requests; 4768 logs TGT requests. Kerberoasting
     generates unusual 4769 events with RC4 encryption (0x17) for service accounts.
     Fields: Account Name, Service Name, Ticket Encryption Type, Client Address.
-  opensearch_query: >-
-    event_identifier:(4768 OR 4769 OR 4771) AND data_type:windows:evtx:record
+  query: >-
+    ("event_identifier":4768 OR "event_identifier":4769 OR "event_identifier":4771) AND "data_type":"windows:evtx:record"
   tags: lateral-movement,kerberos,4769,4768,kerberoasting,ticket
   confidence: 0.92
 - category: lateral_movement
@@ -238,7 +238,7 @@ artifacts:
     Event 7045 in the System log with ServiceName=PSEXESVC. Correlate with
     4624 Type 3 logon before the service creation. Legitimate use is possible
     but rare.
-  opensearch_query: event_identifier:7045 AND service_name:PSEXESVC
+  query: '"event_identifier":7045 AND "service_name":*PSEXESVC*'
   tags: lateral-movement,psexec,psexesvc,service,7045,remote-exec
   confidence: 0.9
 - category: lateral_movement
@@ -248,7 +248,7 @@ artifacts:
     Security Event 5140 logs access to network shares including admin shares
     (C$, ADMIN$, IPC$). Used during lateral movement to copy tools or access
     files. Fields: Subject Account, Source Address, Share Name, Access Mask.
-  opensearch_query: event_identifier:5140 AND data_type:windows:evtx:record
+  query: '"event_identifier":5140 AND "data_type":"windows:evtx:record"'
   tags: lateral-movement,smb,share,5140,admin-share,network
   confidence: 0.88
 - category: credential_access
@@ -259,7 +259,7 @@ artifacts:
     a single source IP indicates brute-force or password spray. Failure Reason
     distinguishes bad password (0xC000006A) from bad username (0xC0000064).
     Logon Type distinguishes network vs interactive failures.
-  opensearch_query: event_identifier:4625 AND data_type:windows:evtx:record
+  query: '"event_identifier":4625 AND "data_type":"windows:evtx:record"'
   tags: credential-access,brute-force,4625,failed,logon,password
   confidence: 0.95
 - category: credential_access
@@ -270,7 +270,7 @@ artifacts:
     Caller Computer Name field identifies the source machine that caused the
     lockout -- pivotal for finding the origin of a password-spray or brute-force
     attack.
-  opensearch_query: event_identifier:4740 AND data_type:windows:evtx:record
+  query: '"event_identifier":4740 AND "data_type":"windows:evtx:record"'
   tags: credential-access,lockout,4740,brute-force,spray,source
   confidence: 0.95
 - category: credential_access
@@ -281,8 +281,8 @@ artifacts:
     to read LSASS memory (Mimikatz, ProcDump, Task Manager credential dump).
     Fields: SourceImage, GrantedAccess, CallTrace. Access masks 0x1010, 0x1410,
     0x143A are common credential dumpers.
-  opensearch_query: >-
-    event_identifier:10 AND source_name:Microsoft-Windows-Sysmon AND target_image:*lsass.exe
+  query: >-
+    "event_identifier":10 AND "source_name":*Microsoft-Windows-Sysmon* AND "target_image":*lsass.exe*
   tags: credential-access,lsass,mimikatz,dump,sysmon,10,memory
   confidence: 0.92
 - category: credential_access
@@ -293,7 +293,7 @@ artifacts:
     domain controller. Error Code 0xC000006A (wrong password) during high
     frequency indicates pass-the-hash or brute force. Source Workstation field
     identifies the originating machine.
-  opensearch_query: event_identifier:4776 AND data_type:windows:evtx:record
+  query: '"event_identifier":4776 AND "data_type":"windows:evtx:record"'
   tags: credential-access,ntlm,4776,sam,pth,hash,workstation
   confidence: 0.9
 - category: credential_access
@@ -304,7 +304,7 @@ artifacts:
     Type=domainDNS and access rights including DS-Replication-Get-Changes
     (1131f6aa) and DS-Replication-Get-Changes-All (1131f6ad). Look for non-DC
     accounts performing directory replication.
-  opensearch_query: event_identifier:4662 AND data_type:windows:evtx:record
+  query: '"event_identifier":4662 AND "data_type":"windows:evtx:record"'
   tags: credential-access,dcsync,4662,mimikatz,replication,domain
   confidence: 0.88
 - category: discovery
@@ -315,8 +315,8 @@ artifacts:
     local group member enumeration. Bursts of these from a non-admin process
     indicate automated discovery (ADFind, BloodHound, net user /domain). Correlate
     with Event 4688 calling process.
-  opensearch_query: >-
-    event_identifier:(4798 OR 4799) AND data_type:windows:evtx:record
+  query: >-
+    ("event_identifier":4798 OR "event_identifier":4799) AND "data_type":"windows:evtx:record"
   tags: discovery,enumeration,4798,4799,groups,users,bloodhound
   confidence: 0.88
 - category: discovery
@@ -327,8 +327,7 @@ artifacts:
     group "Domain Admins"), nltest.exe (/domain_trusts, /dclist), and dsquery.exe.
     These appear as Event 4688 records with suspicious command-line arguments.
     Also captured by Sysmon Event 1.
-  opensearch_query: >-
-    event_identifier:4688 AND (process_name:(*\net.exe OR *\nltest.exe OR
-    *\dsquery.exe))
+  query: >-
+    "event_identifier":4688 AND (("process_name":*net.exe* OR "process_name":*nltest.exe* OR "process_name":*dsquery.exe*))
   tags: discovery,net,nltest,domain,enumeration,4688,trust,recon
   confidence: 0.85

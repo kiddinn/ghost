@@ -14,7 +14,7 @@
 """Live-model evaluation harness for the investigator.
 
 Runs the real investigation pipeline against real LLMs over an
-in-memory sketch whose query engine evaluates Lucene query strings
-and OpenSearch DSL against synthetic fixture events. See
+fake Timesketch server whose query engine evaluates TSQ against
+synthetic fixture events (``evals/engine``). See
 ``plans/model_modernization_v1.md`` Step 1.
 """

@@ -23,10 +23,6 @@ validated against the same fixture shapes that exercise the legacy
 2. v10 (legacy) checkpoint dicts load via
    ``GraphState.from_checkpoint_dict``, and v11 round-trips preserve
    the new control + OpenRelik reservation fields.
-
-The shared ``timesketch_api_client`` mock bootstrap in
-``tests/conftest.py`` is auto-loaded for every test under ``tests/``,
-so this file does not re-register it.
 """
 
 import pytest
@@ -354,7 +350,7 @@ class TestCheckpointRoundTrip:
         restored = GraphState.from_checkpoint_dict(data)
 
         assert restored.question == 'test'
-        assert restored.sketch_id == 1
+        assert restored.sketch_id == '1'  # Int ids load as text.
         assert restored.schema is None
         assert restored.plan is None
         assert restored.findings == []

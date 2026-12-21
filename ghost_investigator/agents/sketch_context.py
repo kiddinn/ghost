@@ -131,14 +131,14 @@ class SketchContextAgent(BaseInvestigatorAgent):
             _default_db_dir(),
         )
 
-    def _db_path(self, sketch_id: int) -> Path:
+    def _db_path(self, sketch_id: str) -> Path:
         """Return the database path for a specific sketch."""
         self._db_dir.mkdir(parents=True, exist_ok=True)
-        return self._db_dir / 'sketch_{0:d}.db'.format(
+        return self._db_dir / 'sketch_{0!s}.db'.format(
             sketch_id
         )
 
-    def _connect(self, sketch_id: int) -> sqlite3.Connection:
+    def _connect(self, sketch_id: str) -> sqlite3.Connection:
         """Open (or create) the per-sketch SQLite database."""
         conn = sqlite3.connect(str(self._db_path(sketch_id)))
         conn.execute(_SCHEMA)
@@ -161,7 +161,7 @@ class SketchContextAgent(BaseInvestigatorAgent):
 
     def learn_from_finding(
         self,
-        sketch_id: int,
+        sketch_id: str,
         sub_question: str,
         finding: SubQuestionFinding,
     ) -> bool:
@@ -275,7 +275,7 @@ class SketchContextAgent(BaseInvestigatorAgent):
             if conn is not None:
                 conn.close()
 
-    def recall(self, sketch_id: int, sub_question: str = '') -> str:
+    def recall(self, sketch_id: str, sub_question: str = '') -> str:
         """Return a compact string of known facts for the current sketch.
 
         No LLM call is made.  Returns all stored facts grouped by type,
@@ -344,7 +344,7 @@ class SketchContextAgent(BaseInvestigatorAgent):
                 conn.close()
 
     def list_entities(
-        self, sketch_id: int,
+        self, sketch_id: str,
     ) -> list[tuple[str, str]]:
         """Return concrete (fact_type, value) pairs for a sketch.
 
@@ -387,7 +387,7 @@ class SketchContextAgent(BaseInvestigatorAgent):
 
     def persist_identity_map(
         self,
-        sketch_id: int,
+        sketch_id: str,
         refs: list[EntityRef],
     ) -> int:
         """Persist ``refs`` into the sketch's identity_map table.
@@ -495,7 +495,7 @@ class SketchContextAgent(BaseInvestigatorAgent):
                 conn.close()
 
     def load_identity_map(
-        self, sketch_id: int,
+        self, sketch_id: str,
     ) -> list[EntityRef]:
         """Reload the identity map for a resumed investigation.
 
@@ -568,7 +568,7 @@ class SketchContextAgent(BaseInvestigatorAgent):
 
     def consult(
         self,
-        sketch_id: int,
+        sketch_id: str,
         sub_question: str,
     ) -> str:
         """Consult case knowledge for a specific sub-question.

@@ -120,8 +120,9 @@ class ActionPlan(pydantic.BaseModel):
     query_string: str | None = pydantic.Field(
         default=None,
         description=(
-            'Lucene query_string to select target '
-            'events. Required for label_events and '
+            'Query (in the sketch query language) '
+            'selecting the target events. Required for '
+            'label_events and '
             'remove_label.'
         ),
     )

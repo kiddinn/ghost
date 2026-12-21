@@ -22,7 +22,7 @@ setup(
         'AI-powered multi-agent forensic investigation'
         ' tool for Timesketch'
     ),
-    url='https://github.com/google/timesketch',
+    url='https://github.com/timesketch/timesketch',
     license='Apache License, Version 2.0',
     packages=find_packages(exclude=('evals', 'evals.*')),
     include_package_data=True,
@@ -33,7 +33,6 @@ setup(
         ],
     },
     install_requires=[
-        'timesketch-api-client',
         'dspy>=3.5.0',
         'json_repair>=0.30',
         'pandas',

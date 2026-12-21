@@ -16,7 +16,7 @@ artifacts:
     Plaso data types: bash:history, zsh:history. Timestamps absent in bash
     by default; present per-command in zsh with EXTENDED_HISTORY. Attackers
     may clear history (history -c) or set HISTFILE=/dev/null.
-  opensearch_query: data_type:bash:history OR data_type:zsh:history
+  query: '"data_type":"bash:history" OR "data_type":"zsh:history"'
   tags: execution,bash,zsh,history,shell,command,interactive
   confidence: 0.92
 - category: execution
@@ -27,7 +27,7 @@ artifacts:
     rename. Plaso data types include mac:darwin:fsevents:stat and mac:darwin:fsevents:disk_info.
     Useful for tracking file drops, payload staging, and exfiltration by filename
     patterns.
-  opensearch_query: data_type:mac\:darwin\:fsevents*
+  query: '"data_type":mac\:darwin\:fsevents*'
   tags: execution,fsevents,file,creation,modification,macos
   confidence: 0.9
 - category: execution
@@ -38,7 +38,7 @@ artifacts:
     type: mac:log:unified. Subsystems include kernel, com.apple.security,
     com.apple.xpc.launchd, com.apple.tccd. Critical for SIP/Gatekeeper alerts,
     XPC crashes, process spawning via launchd, and sandbox violations.
-  opensearch_query: data_type:mac\:log\:unified
+  query: '"data_type":"mac:log:unified"'
   tags: execution,uls,unified-log,macos,launchd,xpc,kernel
   confidence: 0.9
 - category: execution
@@ -49,8 +49,8 @@ artifacts:
     SQLite DB recording every file downloaded via browser, email, or messaging
     app with URL origin and timestamp. Essential for tracking initial access
     vectors and payload downloads. Plaso data type: mac:sqlite:quarantine_events.
-  opensearch_query: >-
-    data_type:mac\:sqlite\:quarantine_events OR filename:QuarantineEventsV2
+  query: >-
+    "data_type":"mac:sqlite:quarantine_events" OR "filename":*QuarantineEventsV2*
   tags: execution,quarantine,download,browser,initial-access,url
   confidence: 0.92
 - category: execution
@@ -61,7 +61,7 @@ artifacts:
     data type: mac:log:asl. Contains system daemon messages, authentication
     events (sudo, su), crash reports, and kernel messages. Superseded by ULS
     but present on older images.
-  opensearch_query: data_type:mac\:log\:asl
+  query: '"data_type":"mac:log:asl"'
   tags: execution,asl,legacy,system-log,macos,daemon,crash
   confidence: 0.8
 - category: persistence
@@ -72,8 +72,8 @@ artifacts:
     at user login. Run as the logged-in user. ProgramArguments key specifies
     the binary. Plaso data type: mac:plist:launch_agent. Common malware persistence
     location; any unexpected plist here warrants investigation.
-  opensearch_query: >-
-    data_type:mac\:plist\:launch_agent AND filename:*Library/LaunchAgents*
+  query: >-
+    "data_type":"mac:plist:launch_agent" AND "filename":*Library/LaunchAgents*
   tags: persistence,launchagent,plist,user,logon,macos,launchd
   confidence: 0.97
 - category: persistence
@@ -83,8 +83,8 @@ artifacts:
     /Library/LaunchAgents/*.plist -- system-wide LaunchAgents loaded for every
     user that logs in. Requires admin/root to install but runs as the logged-in
     user. Persists across all user sessions.
-  opensearch_query: >-
-    data_type:mac\:plist\:launch_agent AND filename:/Library/LaunchAgents*
+  query: >-
+    "data_type":"mac:plist:launch_agent" AND "filename":*/Library/LaunchAgents*
   tags: persistence,launchagent,plist,system,all-users,macos
   confidence: 0.95
 - category: persistence
@@ -95,8 +95,8 @@ artifacts:
     at boot without requiring user login. Most powerful persistence on macOS:
     root-level, boot-persistent, not tied to any user session. Plaso data
     type: mac:plist:launch_daemon.
-  opensearch_query: >-
-    data_type:mac\:plist\:launch_daemon OR filename:/Library/LaunchDaemons/*.plist
+  query: >-
+    "data_type":"mac:plist:launch_daemon" OR "filename":*/Library/LaunchDaemons/*.plist*
   tags: persistence,launchdaemon,plist,root,boot,system,macos
   confidence: 0.97
 - category: persistence
@@ -106,8 +106,8 @@ artifacts:
     Login items in ~/Library/Application Support/com.apple.backgroundtaskmanagementagent/
     and as LSSharedFileList plists. Legitimate apps use this; malware abuses
     it for per-user login persistence. Also check /Library/Application Support/com.apple.backgroundtaskmanagement/.
-  opensearch_query: >-
-    filename:(*backgroundtaskmanagement* OR *LoginItems*) AND data_type:mac\:plist*
+  query: >-
+    ("filename":*backgroundtaskmanagement* OR "filename":*LoginItems*) AND "data_type":mac\:plist*
   tags: persistence,login-item,macos,user,lssharedfilelist
   confidence: 0.85
 - category: persistence
@@ -118,7 +118,7 @@ artifacts:
     System cron in /etc/crontab and /etc/cron.d/. Less common on modern macOS
     (launchd preferred) but still functional. Look for unusual command strings
     and non-standard schedules.
-  opensearch_query: filename:(*cron/tabs/* OR */etc/crontab OR /etc/cron.d/*)
+  query: ("filename":*cron/tabs/* OR "filename":*/etc/crontab* OR "filename":/etc/ AND "filename":*cron.d/*)
   tags: persistence,cron,schedule,macos,unix,job
   confidence: 0.82
 - category: persistence
@@ -129,7 +129,7 @@ artifacts:
     shell scripts run by launchd via periodic(8). Adding a script here achieves
     time-based persistence without modifying LaunchDaemon plists. Execution
     visible in ULS.
-  opensearch_query: filename:*/etc/periodic/*
+  query: '"filename":*/etc/periodic/*'
   tags: persistence,periodic,daily,weekly,monthly,script,macos
   confidence: 0.8
 - category: persistence
@@ -139,8 +139,8 @@ artifacts:
     com.apple.loginwindow plist keys LoginHook and LogoutHook in /Library/Preferences/com.apple.loginwindow.plist
     specify scripts run as root at login/logout. Deprecated but still functional
     through macOS Ventura. Very rarely set legitimately.
-  opensearch_query: >-
-    filename:*com.apple.loginwindow.plist AND data_type:mac\:plist*
+  query: >-
+    "filename":*com.apple.loginwindow.plist* AND "data_type":mac\:plist*
   tags: persistence,loginhook,logouthook,macos,loginwindow,root
   confidence: 0.88
 - category: lateral_movement
@@ -152,7 +152,7 @@ artifacts:
     ~/.ssh/config may define ProxyJump chains. Unexpected keys in authorized_keys
     are a high-confidence backdoor. Correlate with FSEvents for modification
     timestamps.
-  opensearch_query: filename:(*authorized_keys OR *known_hosts OR */.ssh/config)
+  query: ("filename":*authorized_keys* OR "filename":*known_hosts* OR "filename":*/.ssh/config*)
   tags: lateral-movement,ssh,authorized-keys,backdoor,key,macos
   confidence: 0.93
 - category: lateral_movement
@@ -163,8 +163,8 @@ artifacts:
     to ULS under com.apple.screensharing subsystem. Remote connections also
     appear in /var/log/system.log as screensharingd entries. Authentication
     events in OpenDirectory logs.
-  opensearch_query: >-
-    data_type:mac\:log\:unified AND ((body:*screensharing* OR message_body:*screensharing*) OR (body:*screensharingd* OR message_body:*screensharingd*))
+  query: >-
+    "data_type":"mac:log:unified" AND (("body":*screensharing* OR "message_body":*screensharing*) OR ("body":*screensharingd* OR "message_body":*screensharingd*))
   tags: lateral-movement,screen-sharing,vnc,remote,macos,uls
   confidence: 0.85
 - category: lateral_movement
@@ -175,8 +175,8 @@ artifacts:
     events appear in ULS under com.apple.remotedesktop. Commands sent via
     ARD appear as shell processes spawned by ARDAgent in process creation
     logs.
-  opensearch_query: >-
-    data_type:mac\:log\:unified AND ((body:*ARDAgent* OR message_body:*ARDAgent*) OR (body:*remotedesktop* OR message_body:*remotedesktop*))
+  query: >-
+    "data_type":"mac:log:unified" AND (("body":*ARDAgent* OR "message_body":*ARDAgent*) OR ("body":*remotedesktop* OR "message_body":*remotedesktop*))
   tags: lateral-movement,ard,remote-desktop,apple,management,exec
   confidence: 0.82
 - category: exfiltration
@@ -187,7 +187,7 @@ artifacts:
     events with device path (e.g. /Volumes/KINGSTON) and timestamp. Correlate
     with fs:stat events on /Volumes/<device>/ to identify files copied to
     the device. Username field confirms which user was active during the mount.
-  opensearch_query: data_type:mac\:darwin\:fsevents\:disk_info
+  query: '"data_type":"mac:darwin:fsevents:disk_info"'
   tags: exfiltration,usb,removable,media,disk,mount,volumes,macos
   confidence: 0.95
 - category: exfiltration
@@ -198,8 +198,8 @@ artifacts:
     accessed applications, documents, and servers. ~/Library/Application Support/com.apple.sharedfilelist/
     contains per-application recent file lists. Useful for identifying which
     sensitive files were opened before an exfiltration event.
-  opensearch_query: >-
-    filename:(*recentitems* OR *sharedfilelist*) AND data_type:mac\:plist*
+  query: >-
+    ("filename":*recentitems* OR "filename":*sharedfilelist*) AND "data_type":mac\:plist*
   tags: exfiltration,recent-items,documents,access,macos,plist
   confidence: 0.82
 - category: exfiltration
@@ -210,7 +210,7 @@ artifacts:
     volume. Plaso data type: mac:spotlight:metadata_item. Records file metadata
     including name, path, kind, and timestamps. Bulk Spotlight queries by
     an unfamiliar process indicate data staging or pre-exfiltration reconnaissance.
-  opensearch_query: data_type:mac\:spotlight*
+  query: '"data_type":mac\:spotlight*'
   tags: exfiltration,spotlight,metadata,search,staging,macos
   confidence: 0.8
 - category: exfiltration
@@ -222,7 +222,7 @@ artifacts:
     attribution look for com.apple.networkextension and neagent entries. Little
     Snitch logs (if installed) at ~/Library/Application Support/Objective
     Development/Little Snitch/.
-  opensearch_query: >-
-    data_type:mac\:log\:unified AND ((body:*firewall* OR message_body:*firewall*) OR (body:*ALF* OR message_body:*ALF*) OR (body:*networkextension* OR message_body:*networkextension*))
+  query: >-
+    "data_type":"mac:log:unified" AND (("body":*firewall* OR "message_body":*firewall*) OR ("body":*ALF* OR "message_body":*ALF*) OR ("body":*networkextension* OR "message_body":*networkextension*))
   tags: exfiltration,network,firewall,alf,connection,outbound,macos
   confidence: 0.78

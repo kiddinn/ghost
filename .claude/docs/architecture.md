@@ -3,8 +3,9 @@
 ```
 ghost_investigator/
 ├── config.py              # YAML → InvestigatorConfig; builds dspy.LM per agent
-├── signatures.py          # DSPy Signatures + Pydantic output models, finding_tier()
-├── forensic_knowledge.py  # _DATA_TYPE_MAP, TACTIC_TO_ARTEFACTS, QueryTemplateLibrary, TIMESKETCH_QUERY_REFERENCE
+├── sigs/                  # DSPy Signatures + Pydantic output models (query, decomposition, assessment, report, ...)
+├── forensic_knowledge.py  # _DATA_TYPE_MAP, TACTIC_TO_ARTEFACTS, QueryTemplateLibrary, PlaybookLibrary
+├── sketch_tools.py        # SketchTools: backend-neutral query dispatch, in-run dedup, session cache, evidence tagging
 ├── base_agent.py          # Abstract BaseInvestigatorAgent with _use_lm() context manager
 ├── manager.py             # AgentManager registry & factory (register/instantiate agents)
 ├── module_factory.py      # Centralized DSPy module creation; CoT only for non-reasoning models
@@ -23,7 +24,8 @@ ghost_investigator/
 ├── agentic/               # Sub-question runner: tool-using worker with cited findings
 │   ├── toolbox.py         #   Worker tools over the SearchBackend: search, aggregate, field_stats, fetch_events, coverage, recall_templates, record_finding, note_lead
 │   └── worker.py          #   dspy.ReAct worker (native tool calling), finding merge, hypothesis resolution
-├── pipeline.py            # run_investigation() — top-level programmatic entry point
+├── pipeline.py            # run_investigation(), make_tools() — top-level programmatic entry points
+├── graph/                 # Burr investigation graph: state, nodes, edges, iteration, HITL, OpenRelik steps
 ├── cli/                   # ghost CLI (click)
 │   ├── main.py            # Click entry point, --report dispatch + deprecation aliases
 │   ├── runner.py          # Single-question dispatch, _dispatch_formats() loop
@@ -32,7 +34,7 @@ ghost_investigator/
 │   │   ├── base.py        # ReportFormatter Protocol with capability flags
 │   │   ├── registry.py    # @register decorator, lookup/all_formatters/names
 │   │   ├── event_fetch.py # Shared tag:<name> re-query helper
-│   │   ├── story.py       # Write Timesketch Story (default; server-side)
+│   │   ├── story.py       # Default: Timesketch Story where the server has stories, else the markdown report
 │   │   ├── markdown.py    # Standalone markdown with inline event tables
 │   │   ├── json_format.py # Structured JSON payload + inline events per ref
 │   │   └── html.py        # Self-contained HTML report with Plotly charts
@@ -55,13 +57,12 @@ ghost_investigator/
 │   └── linux_artifacts.yaml       # Linux forensic artefact reference
 │
 ├── agents/
-│   ├── orchestrator.py        # InvestigatorOrchestrator — iteration loop coordination, InvestigationState
 │   ├── investigator_agent.py  # ATT&CK-aware decomposition, gap assessment, strategic follow-up with LLM dedup
-│   ├── schema_explorer.py     # Single batched API call → SchemaSummary with data_coverage_summary
+│   ├── schema_explorer.py     # Backend schema description (a few TSQ pipe queries) → SchemaSummary
 │   ├── query_expert.py        # Crafts QuerySpec; cardinality hints; validate_query_spec w/ fuzzy match, range/regex/tag support
-│   ├── reporter.py            # Compiles SubQuestionFindings → InvestigationReport + Story (tiered); appends Verification Notes
+│   ├── reporter.py            # Compiles SubQuestionFindings → InvestigationReport (three sections)
 │   ├── verifier.py            # One batched verdict call per round before reporting; drives bounded remediation loop
-│   ├── action_agent.py        # Direct sketch mutations: label, remove label, create view
+│   ├── action_agent.py        # Direct sketch mutations: tag, untag, link to a view
 │   ├── quick_answer.py        # Single-shot factual lookups; ≤2 LLM calls, ≤1 query; recommends escalation when evidence is thin
 │   ├── experts/               # Platform expert plugin layer (one file per OS)
 │   │   ├── base.py            # PlatformExpert Protocol + PlatformExpertBase scoring mixin
@@ -72,21 +73,21 @@ ghost_investigator/
 │   ├── memory_agent.py        # Cross-case forensic pattern memory, ~60 built-in artifacts (optional)
 │   └── sketch_context.py      # Per-sketch case knowledge, list_entities(), 90-day TTL (optional)
 │
-├── backends/              # Search-backend seam (OpenSearch today, ClickHouse later); see design_decisions.md
+├── backends/              # Search-backend seam; see design_decisions.md
 │   ├── base.py                # SearchBackend / QueryDialect protocols, EventRef, SearchResult, AggregationSpec, Coverage
 │   ├── filters.py             # FilterExpr: neutral filter IR for code-built queries (compiled per dialect)
-│   ├── registry.py            # @register('name') backend factories; create(name, **kw)
+│   ├── registry.py            # @register('name') backend factories; active dialect (ContextVar)
 │   ├── caching.py             # DedupingBackend: per-investigation query reuse keyed on the dialect's normalised query
-│   └── opensearch/            # Everything OpenSearch/Lucene-specific (import-boundary enforced)
-│       ├── backend.py             # OpenSearchBackend adapter; aggregation_dsl() for neutral aggregations
-│       ├── dialect.py             # LuceneDialect: compile_lucene(), reference, validate, repair
-│       ├── lucene_parse.py        # Lucene text -> FilterExpr (template conversion)
-│       ├── legacy.py              # Upgrades pre-seam QuerySpec dicts carrying query_dsl
-│       ├── preflight.py           # Stage A clause estimates + Stage B luqum grammar check (dialect.preflight)
-│       ├── hygiene.py             # Deterministic Lucene repair of LLM queries (dialect.repair / sanitize / fields_in)
-│       ├── aliases.py             # Entity-alias query expansion (dialect.expand_aliases)
-│       ├── tools.py               # TimesketchTools facade; two-phase execute_query_raw + save_evidence; time_window injection; backoff retry
-│       └── ts/                    # client, query_executor, evidence, schema, mutator collaborators
+│   ├── aliases.py             # Entity-alias query expansion (dialect.expand_aliases)
+│   ├── fields.py              # Fuzzy field-name matching
+│   └── timesketch/            # The rewritten Timesketch server (ClickHouse, TSQ); import-boundary enforced
+│       ├── sketch.py              # connect(sketch_id, server, key) -> Sketch; Sketch.backend()
+│       ├── client.py              # REST client: API-key auth with token refresh, retries, ApiError(status, message, span)
+│       ├── backend.py             # TimesketchBackend: paged search, pipe aggregations/coverage, annotations (tags, comments)
+│       ├── dialect.py             # TsqDialect: compile_tsq(), scanner, validate, describe_error (400 span)
+│       ├── reference.py           # TSQ prompt reference (traps first)
+│       ├── hygiene.py             # Deterministic repair of LLM-written TSQ (Lucene habits, balance, unknown fields)
+│       └── from_lucene.py         # Lucene -> TSQ (luqum), for pre-TSQ memory databases and drop-ins
 │
 └── tools/
     ├── pandas_tools.py        # Local result summarisation (raw events never sent to LLM)
@@ -96,7 +97,12 @@ ghost_investigator/
 scripts/
 ├── build_windows_event_db.py      # Build Windows Event ID + Sysmon SQLite DB
 ├── build_platform_artifact_dbs.py # Build macOS + Linux artefact SQLite DBs
-└── import_sigma_rules.py          # Convert SigmaHQ rules → query_templates.yaml entries
+├── import_sigma_rules.py          # Convert SigmaHQ rules → templates.d/sigma_templates.yaml
+├── import_loldrivers.py           # Convert LOLDrivers → templates.d/loldrivers_templates.yaml
+└── import_forensic_artifacts.py   # Convert ForensicArtifacts → data/artifacts.d/
+
+evals/                         # Live-model evals: scenarios, metrics, judge
+└── engine/                    # Fake Timesketch REST server (server.py) + in-memory TSQ engine (tsq.py)
 
 .claude/skills/investigate/
 └── SKILL.md                   # Claude Code skill that shells out to `ghost --json-output`

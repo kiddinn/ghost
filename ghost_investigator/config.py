@@ -290,9 +290,9 @@ class OpenRelikConfig:
     # at investigation start. Example::
     #     openrelik:
     #       folders:
-    #         1: 1   # Timesketch sketch 1 -> OpenRelik folder 1
-    #         42: 7
-    folders: dict[int, int] = dataclasses.field(
+    #         AB12CD34EF: 1   # Timesketch sketch -> OpenRelik folder 1
+    #         XY98ZW76VU: 7
+    folders: dict[str, int] = dataclasses.field(
         default_factory=dict,
     )
     # Worker → template_id mapping. ``workflow create`` requires
@@ -332,6 +332,27 @@ class OpenRelikConfig:
 
 
 @dataclasses.dataclass
+class TimesketchConfig:
+    """How to reach the Timesketch server.
+
+    The API key is never read from the config file: it comes from the
+    ``TIMESKETCH_API_KEY`` environment variable (or ``--api-key``), so
+    it does not end up in a file that gets shared.
+
+    - ``server_url`` -- API server, e.g. ``https://ts.example.com``.
+      ``--server`` and ``TIMESKETCH_SERVER_URL`` take precedence.
+    - ``ui_url`` -- web UI base for evidence links, when it differs
+      from the API server.
+    - ``verify_tls`` -- ``false`` to skip TLS verification, or a path
+      to a CA bundle.
+    """
+
+    server_url: str | None = None
+    ui_url: str | None = None
+    verify_tls: bool | str = True
+
+
+@dataclasses.dataclass
 class InvestigatorConfig:
     """Top-level investigator configuration."""
 
@@ -357,6 +378,9 @@ class InvestigatorConfig:
     )
     openrelik: OpenRelikConfig = dataclasses.field(
         default_factory=OpenRelikConfig,
+    )
+    timesketch: TimesketchConfig = dataclasses.field(
+        default_factory=TimesketchConfig,
     )
 
 
@@ -575,7 +599,7 @@ def load_config(
                 ),
             )
         openrelik_kwargs['folders'] = {
-            int(k): int(v) for k, v in folders_raw.items()
+            str(k): int(v) for k, v in folders_raw.items()
         }
     if 'templates' in openrelik_data:
         templates_raw = openrelik_data.get('templates') or {}
@@ -591,6 +615,19 @@ def load_config(
         }
     openrelik = OpenRelikConfig(**openrelik_kwargs)
 
+    timesketch_data = raw.get('timesketch') or {}
+    if 'api_key' in timesketch_data:
+        raise ValueError(
+            'timesketch.api_key is not read from the config file; set '
+            'the TIMESKETCH_API_KEY environment variable instead.')
+    verify_tls = timesketch_data.get('verify_tls', True)
+    timesketch = TimesketchConfig(
+        server_url=timesketch_data.get('server_url') or None,
+        ui_url=timesketch_data.get('ui_url') or None,
+        verify_tls=(verify_tls if isinstance(verify_tls, bool)
+                    else str(verify_tls)),
+    )
+
     return InvestigatorConfig(
         default_model=default_model,
         investigation=investigation,
@@ -599,6 +636,7 @@ def load_config(
         persistence=persistence,
         cache=cache,
         openrelik=openrelik,
+        timesketch=timesketch,
     )
 
 

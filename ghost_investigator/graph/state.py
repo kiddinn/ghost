@@ -47,6 +47,7 @@ from ghost_investigator.sigs.assessment import (
     IterationSummary,
 )
 from ghost_investigator.sigs.common_models import (
+    SketchId,
     EntityRef,
 )
 from ghost_investigator.sigs.data_requirements import (
@@ -85,9 +86,7 @@ if TYPE_CHECKING:
         OpenRelikTools,
     )
     from ghost_investigator.tools.pandas_tools import PandasTools
-    from ghost_investigator.backends.opensearch.tools import (
-        TimesketchTools,
-    )
+    from ghost_investigator.sketch_tools import SketchTools
 
 
 # v12 adds ``usage``; v11 checkpoints load with empty usage.
@@ -131,7 +130,7 @@ class GraphState(pydantic.BaseModel):
     )
 
     question: str
-    sketch_id: int
+    sketch_id: SketchId
 
     schema: SchemaSummary | None = None
     plan: InvestigationPlan | None = None
@@ -863,7 +862,7 @@ class RunContext:
     investigation_id: str
     config: 'InvestigatorConfig'
     module_factory: 'ModuleFactory'
-    ts_tools: 'TimesketchTools'
+    ts_tools: 'SketchTools'
     pandas_tools: 'PandasTools'
 
     # Agents typed as Any to keep this module dependency-light.
@@ -917,7 +916,7 @@ InvestigationState = GraphState
 class InvestigationResult:
     """Immutable result returned after the investigation completes."""
 
-    sketch_id: int
+    sketch_id: str
     question: str
     schema: 'SchemaSummary | None'
     plan: 'InvestigationPlan | None'
@@ -1019,7 +1018,7 @@ class QuickAnswerResult:
     inside the same JSON output stream.
     """
 
-    sketch_id: int
+    sketch_id: str
     question: str
     answer: str
     confidence: float

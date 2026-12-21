@@ -6,7 +6,7 @@ The YAML config (`investigator_config.yaml`) controls:
 - LLM provider and model (`openai`, `anthropic`, `google`, `ollama`, `openai_compatible`)
 - Per-agent model overrides under `agent_models:`
 - Optional `fallback_models:` on any model entry (see below)
-- Timesketch connection (or falls back to `~/.timesketchrc`)
+- Timesketch server (`timesketch:` section, below)
 - Investigation tuning via `InvestigationConfig` fields:
 
 | Field | Default | Description |
@@ -15,7 +15,7 @@ The YAML config (`investigator_config.yaml`) controls:
 | `max_total_queries` | 80 | Hard cap on queries across the investigation |
 | `max_total_tokens` | 0 (off) | Stop the loop and report once LLM input+output tokens reach this |
 | `max_cost_usd` | 0 (off) | Stop the loop and report once estimated LLM cost reaches this |
-| `max_tagged_events_per_query` | 20 | Above this many hits a query's events are not tagged as evidence; the view is still saved (0 = no cap) |
+| `max_tagged_events_per_query` | 20 | Above this many hits a query's events are not tagged as evidence; the view link is still recorded (0 = no cap) |
 | `sample_size` | 10 | Sample rows for LLM summarisation |
 | `max_sub_questions` | 6 | Sub-questions per decomposition |
 | `max_followup_questions` | 3 | Follow-ups per iteration |
@@ -34,6 +34,25 @@ The YAML config (`investigator_config.yaml`) controls:
 | `search_depth` | 4 | Max search depth for Timesketch queries |
 | `api_retry_backoff_base` | 1.0 | Base seconds for exponential backoff on API retries |
 | `api_max_retries` | 3 | Max retry attempts for Timesketch API calls |
+
+## Timesketch server (`timesketch:`)
+
+Ghost targets the rewritten Timesketch server (FastAPI + ClickHouse, queried in TSQ) through its REST API (`/api/v1`).
+
+```yaml
+timesketch:
+  server_url: https://timesketch.example.com
+  ui_url: https://timesketch.example.com   # only if the web UI is elsewhere
+  verify_tls: true                         # false, or a path to a CA bundle
+```
+
+| Setting | Precedence | Notes |
+|---|---|---|
+| Server URL | `--server` > `TIMESKETCH_SERVER_URL` > `timesketch.server_url` | Required. |
+| API key | `TIMESKETCH_API_KEY` only | Create it in the Timesketch UI. A `timesketch.api_key` in the YAML is refused so keys stay out of shared config files. |
+| UI URL | `timesketch.ui_url` | Base for evidence links (`/sketch/<id>/events?q=...`); defaults to the server URL. |
+
+The client sends the key as `x-timesketch-refresh-token` and, on a 401, fetches an access token from `/auth/refresh` and retries once.
 
 ### Model fallback (`fallback_models:`)
 
@@ -60,13 +79,16 @@ accounting show fallback use.
 
 Platform-aware base dir (macOS: `~/Library/Application Support/ghost-investigator/`):
 - `forensic_memory.db` — cross-case forensic patterns + query outcome tracking (`query_outcomes`), decomposition patterns (`decomposition_outcomes`), query rewrites (`query_rewrites`), analyst annotations (`finding_annotations`), data source effectiveness (`data_source_effectiveness`), investigation profiles (`investigation_profiles`)
-- `sketch_context/sketch_<id>.db` — per-sketch case knowledge (90-day TTL)
+- `sketch_context/sketch_<id>.db` — per-sketch case knowledge (90-day TTL); `<id>` is the sketch's public id
+- `last_jobs/<sketch_id>.json` — summary of the sketch's last investigation (question, completeness, confidence, iterations, findings)
 - `windows_events.db` — Windows Security + Sysmon Event IDs with MITRE technique mapping (built via `scripts/build_windows_event_db.py`)
 - `macos_artifacts.db` — macOS forensic artefact reference (built via `scripts/build_platform_artifact_dbs.py`)
 - `linux_artifacts.db` — Linux forensic artefact reference (built via `scripts/build_platform_artifact_dbs.py`)
 - `cache/session_TIMESTAMP_SKETCHID/` — query results (session-scoped, auto-deleted)
 
 Checkpoint files are versioned (`schema_version` field). Old v1 checkpoints are auto-migrated to v2 on load via `InvestigationState._migrate()`.
+
+A `forensic_memory.db` from before the TSQ port (column `opensearch_query`) is migrated on first open: the column becomes `query` and learned Lucene queries are translated to TSQ once (untranslatable ones are emptied). Drop-in artifact YAML with `opensearch_query:` is translated as it loads.
 
 ### Overriding persistence paths
 
@@ -133,6 +155,7 @@ OpenRelik integration (Steps 10b/10c/11) is opt-in. See
 from ghost_investigator.service import InvestigationService
 
 service = InvestigationService(config_path='my_config.yaml')
+# sketch = backends.timesketch.connect('AB12CD34EF')  # server/key from env
 result  = service.run_once(sketch, "Were there lateral movement events?")
 result2 = service.run_followup(sketch, "Which accounts?", previous_result=result)
 ```

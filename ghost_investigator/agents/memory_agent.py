@@ -14,7 +14,7 @@
 """Memory Agent: cross-case forensic knowledge accumulation and retrieval.
 
 Maintains a SQLite database of generalizable forensic artifacts,
-detection patterns, and proven OpenSearch queries that apply
+detection patterns, and proven queries that apply
 ACROSS investigations. The database is pre-seeded with curated
 built-in knowledge and grows with every investigation as the
 ExtractForensicLearning LLM call distils novel, reusable patterns.
@@ -232,7 +232,7 @@ class MemoryAgent(BaseInvestigatorAgent):
                 (
                     entry.artifact_name,
                     entry.description,
-                    entry.opensearch_query or '',
+                    entry.query or '',
                 )
             ).lower()
             for ref in discovered_entities:

@@ -119,7 +119,7 @@ class ReportFormatter(Protocol):
                 rendering of a saved result -- not a v1 path,
                 but the parameter is here so future callers
                 don't have to expand the signature).
-            ts_tools: ``TimesketchTools`` instance for re-query.
+            ts_tools: ``SketchTools`` instance for re-query.
                 None when ``requires_ts_tools=False``.
             path: When set, write the formatted output to this
                 filesystem path instead of stdout. Formatters

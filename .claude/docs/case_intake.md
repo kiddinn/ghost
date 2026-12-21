@@ -4,7 +4,7 @@ A real investigation starts from a **tasking**: the alert that fired, an IOC you
 
 ## Two ways to provide it
 
-1. **YAML file** — `ghost --sketch-id N --case-context my_case.yaml`. Copy `ghost_investigator/data/case_context.example.yaml` (heavily commented) and edit it.
+1. **YAML file** — `ghost --sketch-id <ID> --case-context my_case.yaml`. Copy `ghost_investigator/data/case_context.example.yaml` (heavily commented) and edit it.
 2. **Interactive intake** — in an interactive session (no `--question`, at a TTY), the tool asks for any tasking fields you didn't supply, at the very start. Every question is skippable. This **never** runs (and never blocks) in non-interactive contexts — single-question runs, service mode, the `investigate` skill, `--json-output`, or piped stdin.
 
 A field present-but-empty in the YAML (e.g. `iocs: []`) counts as "answered: none" and is not re-asked.

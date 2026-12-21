@@ -72,7 +72,7 @@ def _run_interactive(
     """
     click.echo(
         '\nInteractive investigation session'
-        ' — sketch {0:d}'.format(sketch.id),
+        ' — sketch {0!s}'.format(sketch.id),
         err=True,
     )
     click.echo(

@@ -11,13 +11,13 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""A second, deliberately non-Lucene ``SearchBackend`` for tests.
+"""A second, deliberately non-TSQ ``SearchBackend`` for tests.
 
 ``InMemoryBackend`` holds events in a list and speaks a dialect whose
 native query text is a ``FilterExpr`` serialised as JSON. Nothing in
-it knows Lucene, so code that works against it and against
-``OpenSearchBackend`` is proven not to depend on Lucene. It is what
-the shared backend contract suite runs against alongside OpenSearch.
+it knows TSQ, so code that works against it and against the Timesketch
+backend is proven not to depend on one query language. It is what the
+shared backend contract suite runs against alongside Timesketch.
 """
 
 from __future__ import annotations

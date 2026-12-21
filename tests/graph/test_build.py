@@ -154,7 +154,7 @@ class TestBurrGraphStructure:
         assert GRAPH_STATE_KEY in app.state.get_all()
         gs = app.state[GRAPH_STATE_KEY]
         assert gs.question == 'What ran on the host?'
-        assert gs.sketch_id == 42
+        assert gs.sketch_id == '42'
 
     def test_default_halt_after_includes_hitl_and_terminal(self):
         # Sanity-check the documented halt set the host loop will

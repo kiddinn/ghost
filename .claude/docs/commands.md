@@ -5,69 +5,76 @@
 pip install -e .
 ```
 
+**Connect:** Ghost talks to the rewritten Timesketch server (ClickHouse, TSQ) over its REST API. Create an API key in the Timesketch UI (your profile), then:
+```bash
+export TIMESKETCH_SERVER_URL=https://timesketch.example.com   # or --server, or timesketch.server_url in the config
+export TIMESKETCH_API_KEY=...                                 # only read from the environment
+```
+`--sketch-id` is the sketch's 10-character public id, the part after `/sketch/` in its URL.
+
 **Run CLI:**
 ```bash
-ghost --sketch-id 42 --question "Were there lateral movement events?" --config ~/my_config.yaml
+ghost --sketch-id AB12CD34EF --question "Were there lateral movement events?" --config ~/my_config.yaml
 ```
 
 **Interactive mode (reuses schema from prior run):**
 ```bash
-ghost --sketch-id 42
+ghost --sketch-id AB12CD34EF
 ```
 
-**Choose output format(s) with `--report`** (default: `story` — save to Timesketch):
+**Choose output format(s) with `--report`** (default: `story` — a Timesketch Story where the server has stories; the current server does not, so the markdown report is printed):
 ```bash
-# Save a Timesketch Story (default; minimal CLI output)
-ghost --sketch-id 42 --question "..."
+# Default: Story where supported, otherwise the markdown report on stdout
+ghost --sketch-id AB12CD34EF --question "..."
 
 # Standalone markdown report to stdout
-ghost --sketch-id 42 --question "..." --report markdown
+ghost --sketch-id AB12CD34EF --question "..." --report markdown
 
 # Structured JSON to stdout (skill / CI consumption)
-ghost --sketch-id 42 --question "..." --report json --quiet
+ghost --sketch-id AB12CD34EF --question "..." --report json --quiet
 
 # Standalone markdown to a file
-ghost --sketch-id 42 --question "..." --report markdown --output report.md
+ghost --sketch-id AB12CD34EF --question "..." --report markdown --output report.md
 
 # Self-contained HTML with Plotly charts (PATH required)
-ghost --sketch-id 42 --question "..." --report html --output report.html
+ghost --sketch-id AB12CD34EF --question "..." --report html --output report.html
 
-# Stack formats: save Story AND write JSON to a file
-ghost --sketch-id 42 --question "..." --report story --report json --output result.json
+# Stack formats: default output AND write JSON to a file
+ghost --sketch-id AB12CD34EF --question "..." --report story --report json --output result.json
 ```
 
 `markdown`, `json`, and `html` re-query Timesketch at render time to inline event tables under each evidence reference. The sample size per reference defaults to 20 — change with `--event-sample-size N` (0 disables inlining; counts only). `--json-output` and bare `--output PATH` remain as deprecated aliases for `--report json`.
 
 **JSON-structured log output (for machine-parseable logging):**
 ```bash
-ghost --sketch-id 42 --question "..." --json-logs
+ghost --sketch-id AB12CD34EF --question "..." --json-logs
 ```
 
 **Resume a checkpointed investigation:**
 ```bash
-ghost --sketch-id 42 --question "..." --resume
+ghost --sketch-id AB12CD34EF --question "..." --resume
 ```
 Checkpoints are versioned (currently v2). Old checkpoint formats are auto-migrated on load.
 
 **Hints and side questions (steer a running investigation):**
 ```bash
 # Start with hints (repeatable)
-ghost --sketch-id 42 --question "..." --hint "support_svc is suspect"
+ghost --sketch-id AB12CD34EF --question "..." --hint "support_svc is suspect"
 # From another shell, while it runs: add a hint (read at the next iteration)
-ghost --sketch-id 42 --hint "also check HOST2"
+ghost --sketch-id AB12CD34EF --hint "also check HOST2"
 # Ask what it is doing (one LLM call from the last saved state; read-only)
-ghost --sketch-id 42 --ask "What are you doing and why?"
+ghost --sketch-id AB12CD34EF --ask "What are you doing and why?"
 ```
 Both act on the newest session directory for the sketch that has saved state (`graph_state.db`). Hints live in `hints.txt` there, join the analyst guidance, and a mid-run hint becomes a missing aspect for the follow-up planner. The side question's model is the `side_question` agent entry, or `default_model`.
 
 **Human-in-the-loop (TTY only, disabled in skill/service mode):**
 ```bash
-ghost --sketch-id 42 --question "..." --hitl
+ghost --sketch-id AB12CD34EF --question "..." --hitl
 ```
 
 **Audit log every LLM decision:**
 ```bash
-ghost --sketch-id 42 --question "..." --explain
+ghost --sketch-id AB12CD34EF --question "..." --explain
 ```
 `--record-llm-calls DIR` writes every LLM call (signature, graph node, model, messages as sent, outputs, usage, cost, latency) to `DIR/llm_calls.jsonl`. Event text appears as it was in the prompt (already marked untrusted); credentials are never written. Use it to debug prompts.
 
@@ -75,29 +82,35 @@ Audit records are written as JSONL with `investigation_id` and `iteration` field
 
 **Force the quick-answer path (single search, one sentence):**
 ```bash
-ghost --sketch-id 42 --question "..." --quick
+ghost --sketch-id AB12CD34EF --question "..." --quick
 ```
 Hard budget: ≤2 LLM calls, ≤1 query. Bypasses the request classifier; mutually exclusive with `--full`. In interactive mode a `?` prefix on the prompt is per-question shorthand for the same routing.
 
 **Force the full investigation:**
 ```bash
-ghost --sketch-id 42 --question "..." --full
+ghost --sketch-id AB12CD34EF --question "..." --full
 ```
 Bypasses the request classifier and routes to the full investigation loop regardless of how the LLM would classify the question.
 
-**Persist (or suppress) per-finding views:**
+**Persist (or suppress) per-finding evidence tags:**
 ```bash
-ghost --sketch-id 42 --question "..." --quick --save
-ghost --sketch-id 42 --question "..." --no-save
+ghost --sketch-id AB12CD34EF --question "..." --quick --save
+ghost --sketch-id AB12CD34EF --question "..." --no-save
 ```
-`--save` controls **per-finding view / label persistence during the investigation** — orthogonal to `--report`. `--save` opts the quick-answer path into creating a saved view for the underlying query (ephemeral by default); `--no-save` suppresses the full investigation's per-finding saved views. Without either flag, the full path saves views and the quick path does not. **Story save** is controlled separately by `--report story` (the default).
+`--save` controls **whether evidence is written back to the sketch during the investigation** (event tags via the annotations API, marked as agent-made) — orthogonal to `--report`. `--save` opts the quick-answer path into tagging (ephemeral by default); `--no-save` keeps the full investigation read-only. Without either flag, the full path tags and the quick path does not. Evidence "views" are links to the Timesketch events page with the query, so they need no write. A server without the annotations API is reported once and the run continues.
 
 **Import Sigma rules into the query template library:**
 ```bash
 git clone https://github.com/SigmaHQ/sigma.git /tmp/sigma
 python scripts/import_sigma_rules.py --sigma-dir /tmp/sigma/rules
 ```
-Output defaults to `ghost_investigator/data/templates.d/sigma_templates.yaml` and is automatically loaded at runtime alongside the built-in templates. Use `--output` to write elsewhere.
+Output defaults to `ghost_investigator/data/templates.d/sigma_templates.yaml` and is automatically loaded at runtime alongside the built-in templates. Use `--output` to write elsewhere. Templates are neutral `filter:` blocks, compiled to TSQ at run time.
+
+**Check Ghost's TSQ against upstream's parser** (opt-in; needs a Timesketch checkout and a Python >= 3.14 env with pydantic, clickhouse-connect, sqlalchemy, fastapi). Run after bumping the pinned upstream commit:
+```bash
+GHOST_TSQ_SERVER=/path/to/timesketch/server GHOST_TSQ_PYTHON=/path/to/py314/bin/python \
+    pytest tests/test_tsq_upstream.py
+```
 
 **Run a specific test file** (no test runner config present -- use pytest directly):
 ```bash
@@ -108,7 +121,7 @@ pytest path/to/test_file.py::test_function_name
 **Activate virtualenv before running Python:** Something like (depending on where you
 store your virtualenv)  `source ~/tsenv/bin/activate`
 
-**Live-model evals** (real LLM calls against synthetic fixtures; costs money — see `evals/` and `plans/model_modernization_v2.md`):
+**Live-model evals** (real LLM calls against synthetic fixtures served by a fake Timesketch server that evaluates TSQ in memory; costs money — see `evals/` and `plans/model_modernization_v2.md`):
 ```bash
 # Profiles live in evals/models.yaml; scenarios in evals/scenarios.py.
 python scripts/run_live_evals.py --profiles shipped-defaults --repeats 3

@@ -431,7 +431,7 @@ def refresh_discovered_entities(
 
     if sc_entities:
         pre_merge = InvestigationState(
-            question='', sketch_id=0,
+            question='', sketch_id='',
         )
         pre_merge.set_entities(sc_entities)
         incoming.extend(pre_merge.entities_discovered)

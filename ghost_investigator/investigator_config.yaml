@@ -1,4 +1,4 @@
-# Timesketch Investigator Configuration
+# Ghost Configuration
 #
 # This file configures the multi-agent AI investigation system.
 # Copy and modify this file; point to it via the INVESTIGATOR_CONFIG
@@ -21,6 +21,15 @@
 #       ignore temperature with a warning.
 #   cache - DSPy's on-disk response cache (default false).
 
+
+# Timesketch server. --server and TIMESKETCH_SERVER_URL take precedence
+# over server_url. The API key is never read from this file: set
+# TIMESKETCH_API_KEY (create a key in the Timesketch UI, under your
+# profile).
+# timesketch:
+#   server_url: https://timesketch.example.com
+#   ui_url: https://timesketch.example.com   # if the web UI is elsewhere
+#   verify_tls: true                         # or a path to a CA bundle
 
 # Default model used by all agents unless overridden in the agents section below.
 default_model:

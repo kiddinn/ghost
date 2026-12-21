@@ -13,6 +13,9 @@
 # limitations under the License.
 """``story`` formatter -- writes a Timesketch Story (default).
 
+The current Timesketch server has no stories; there the report is
+printed as markdown instead.
+
 This is the only formatter whose ``render`` is a side effect on
 the sketch rather than text-to-stdout. Output to the analyst is a
 single ``Story saved to sketch N: <title>`` line on stderr; the
@@ -83,7 +86,7 @@ class StoryFormatter:
         path: str | None = None,
         event_sample_size: int = 20,
     ) -> None:
-        del path, event_sample_size  # not applicable here
+        del path  # not applicable here
         # Quick-answer / action results bypass the Story builder
         # (no per-finding evidence to wire into a Story) and go
         # straight to the terminal printers that today's CLI
@@ -99,6 +102,22 @@ class StoryFormatter:
                 'story: no Timesketch tools available;'
                 ' skipping story write.',
                 err=True,
+            )
+            return
+        if not _server_has_stories(ts_tools):
+            # The current Timesketch server has no stories: print the
+            # report instead so the default run still shows it.
+            click.echo(
+                'story: this Timesketch server has no stories;'
+                ' printing the report instead (use --report'
+                ' markdown/html/json to choose a format).',
+                err=True,
+            )
+            # pylint: disable-next=import-outside-toplevel
+            from .markdown import MarkdownFormatter
+            MarkdownFormatter().render(
+                result, sketch=sketch, ts_tools=ts_tools,
+                event_sample_size=event_sample_size,
             )
             return
         sketch_id = getattr(sketch, 'id', None)
@@ -121,7 +140,7 @@ class StoryFormatter:
         result.artifacts_saved = True
         if sketch_id is not None:
             click.echo(
-                'Story saved to sketch {0:d}: {1!s}'.format(
+                'Story saved to sketch {0!s}: {1!s}'.format(
                     sketch_id, title,
                 ),
                 err=True,
@@ -131,6 +150,14 @@ class StoryFormatter:
                 'Story saved: {0!s}'.format(title),
                 err=True,
             )
+
+
+def _server_has_stories(ts_tools: object) -> bool:
+    """Whether the sketch's backend can save a story."""
+    backend = getattr(ts_tools, 'backend', None)
+    if backend is None:
+        return True  # Test doubles and older tools objects.
+    return callable(getattr(backend, 'save_story', None))
 
 
 def _build_story_title(result: object) -> str:

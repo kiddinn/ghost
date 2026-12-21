@@ -20,6 +20,7 @@ import collections.abc
 import datetime
 import json
 import logging
+from pathlib import Path
 import re
 import shutil
 import sys
@@ -83,6 +84,7 @@ from ghost_investigator.llm_cache import (
     LLMResponseCache,
 )
 from ghost_investigator.paths import (
+    last_job_path,
     new_session_cache_dir,
     resolve_persistence_path,
     user_data_dir,
@@ -93,9 +95,7 @@ from ghost_investigator.sigs.action import (
 from ghost_investigator.tools.pandas_tools import (
     PandasTools,
 )
-from ghost_investigator.backends.opensearch.tools import (
-    TimesketchTools,
-)
+from ghost_investigator.sketch_tools import SketchTools
 
 if TYPE_CHECKING:
     from ghost_investigator.agents.action_agent import (
@@ -127,6 +127,26 @@ _SAVE_PREVIOUS_PATTERNS = re.compile(
     r'(?:from|for|of)\s+'
     r'(?:the\s+)?(?:previous|last|prior)'
 )
+
+
+def make_tools(
+    config: InvestigatorConfig,
+    sketch: object,
+    cache_dir: Path | None = None,
+    save_artifacts: bool = True,
+) -> SketchTools:
+    """The ``SketchTools`` for ``sketch``.
+
+    ``sketch`` is a ``backends.timesketch.Sketch``, or anything with a
+    ``backend()`` method returning a ``SearchBackend`` (tests, evals).
+    """
+    backend = sketch.backend()
+    # Code-built queries (FilterExprs) compile to this backend's dialect.
+    backend_registry.activate(backend.dialect)
+    return SketchTools(
+        backend, config, cache_dir=cache_dir,
+        save_artifacts=save_artifacts,
+    )
 
 
 def _parse_directives(
@@ -216,13 +236,12 @@ def run_investigation(
 ) -> InvestigationResult:
     """Run a full investigation against a Timesketch sketch.
 
-    All communication with Timesketch goes through the API
-    client.  No direct database or OpenSearch access is
-    performed.
+    All communication with Timesketch goes through its REST
+    API; there is no direct database access.
 
     Args:
         sketch (object): A configured
-            timesketch_api_client.sketch.Sketch instance.
+            ``backends.timesketch.Sketch`` (see ``sketch.connect``).
         question (str): The forensic investigation question
             to answer.
         config_path (str | None): Path to a YAML
@@ -317,7 +336,7 @@ def run_investigation(
         agents = AgentManager.create_default_agents(
             config, factory=factory,
         )
-        ts_tools = TimesketchTools(
+        ts_tools = make_tools(
             config=config,
             sketch=sketch,
             cache_dir=cache_dir,
@@ -381,10 +400,10 @@ def run_investigation(
 def _dispatch_investigation(
     *,
     question: str,
-    sketch_id: int,
+    sketch_id: str,
     config: InvestigatorConfig,
     module_factory: ModuleFactory,
-    ts_tools: 'TimesketchTools',
+    ts_tools: 'SketchTools',
     pd_tools: 'PandasTools',
     agents: dict,
     openrelik_tools: object | None = None,
@@ -411,7 +430,7 @@ def _dispatch_investigation(
     from ghost_investigator.graph.build import build_graph
     from ghost_investigator.graph.hitl import run_with_hitl
 
-    cache_dir = ts_tools._cache_dir
+    cache_dir = ts_tools.cache_dir
     if explain and cache_dir:
         audit_path = cache_dir / 'audit_log.jsonl'
         audit_logger = AuditLogger(audit_path)
@@ -440,7 +459,7 @@ def _dispatch_investigation(
     )
 
     logger.info(
-        'Starting investigation %s for sketch %d: %r',
+        'Starting investigation %s for sketch %s: %r',
         investigation_id, sketch_id, question,
     )
 
@@ -483,7 +502,7 @@ def _dispatch_investigation(
 
 def _build_initial_graph_state(
     question: str,
-    sketch_id: int,
+    sketch_id: str,
     previous_result: InvestigationResult | None,
     resumed_state: object | None,
     case_context: object | None = None,
@@ -539,7 +558,7 @@ def _build_run_context(
     investigation_id: str,
     config: InvestigatorConfig,
     module_factory: ModuleFactory,
-    ts_tools: 'TimesketchTools',
+    ts_tools: 'SketchTools',
     pd_tools: 'PandasTools',
     agents: dict,
     openrelik_tools: object | None,
@@ -594,7 +613,7 @@ def _build_run_context(
     ctx.playbook_library = playbook_library
     ctx.search_backend = runner.backend
     # pylint: disable-next=protected-access
-    ctx.tag_cited_evidence = bool(ts_tools._save_artifacts)
+    ctx.tag_cited_evidence = bool(ts_tools.save_artifacts)
     ctx.template_library = template_library
     ctx.correlate_module = module_factory.correlate_findings
     ctx.detect_contradiction_module = (
@@ -609,37 +628,38 @@ def _build_run_context(
 
 
 def _save_resume_state(
-    ts_tools: TimesketchTools,
+    ts_tools: SketchTools,
     result: InvestigationResult,
 ) -> None:
-    """Persist the ``investigator_last_job`` sketch attribute.
+    """Record a summary of this run for ``--resume``.
 
-    Lets ``--resume`` pick up where a prior run left off. Used
-    to live inside ``_save_results`` alongside the Story write;
-    after the v2 report-formatter refactor the Story write
-    belongs to ``cli/formatters/story.py`` and this function
-    handles only the resume-state attribute.
+    Written to Ghost's data folder (``paths.last_job_path``); the
+    current Timesketch server has no sketch attributes to hold it.
     """
-    job_record = json.dumps(
-        {
-            'question': result.question,
-            'is_complete': (
-                result.assessment.is_complete
-                if result.assessment
-                else False
-            ),
-            'confidence': (
-                result.assessment.confidence
-                if result.assessment
-                else 0.0
-            ),
-            'iterations': result.iterations_used,
-            'findings_count': len(result.findings),
-        }
-    )
-    ts_tools.save_attribute(
-        name='investigator_last_job', value=job_record
-    )
+    del ts_tools  # Kept for callers; nothing is written to the sketch.
+    job_record = {
+        'question': result.question,
+        'is_complete': (
+            result.assessment.is_complete
+            if result.assessment
+            else False
+        ),
+        'confidence': (
+            result.assessment.confidence
+            if result.assessment
+            else 0.0
+        ),
+        'iterations': result.iterations_used,
+        'findings_count': len(result.findings),
+        'finished_at': datetime.datetime.now().isoformat(),
+    }
+    path = last_job_path(result.sketch_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(job_record, indent=2), encoding='utf-8')
+    except OSError as exception:
+        logger.warning('Could not save the run summary to %s: %s',
+                       path, exception)
 
 
 def save_results_after(
@@ -652,7 +672,7 @@ def save_results_after(
     Use this when the user initially chose not to write a
     Story (e.g. ran with ``--report markdown`` or skipped the
     post-run prompt) but later decides they want one. Builds a
-    transient ``TimesketchTools`` and invokes the
+    transient ``SketchTools`` and invokes the
     ``StoryFormatter`` directly so the title construction and
     save logic live in exactly one place.
     """
@@ -662,7 +682,7 @@ def save_results_after(
     )
 
     config = load_config(config_path)
-    ts_tools = TimesketchTools(
+    ts_tools = make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=True,
@@ -700,7 +720,7 @@ def run_action(
     if config is None:
         config = load_config(config_path)
     factory = ModuleFactory(config)
-    ts_tools = TimesketchTools(
+    ts_tools = make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=True,
@@ -713,8 +733,7 @@ def run_action(
     return action_agent.plan_and_execute(
         command=command,
         schema=schema,
-        query_executor=ts_tools._executor,
-        sketch_mutator=ts_tools._mutator,
+        tools=ts_tools,
     )
 
 
@@ -792,7 +811,7 @@ def run_quick_answer(
         )
 
     factory = ModuleFactory(config)
-    ts_tools = TimesketchTools(
+    ts_tools = make_tools(
         config=config,
         sketch=sketch,
         save_artifacts=save_artifacts,
@@ -931,7 +950,7 @@ def run_request(
 def _resolve_openrelik_folder_id(
     *,
     cfg,
-    sketch_id: int | None,
+    sketch_id: str | None,
     folder_override: int | None,
     human_query_fn: HumanQueryFn | None,
 ) -> int | None:
@@ -957,8 +976,10 @@ def _resolve_openrelik_folder_id(
     if folder_override is not None:
         return int(folder_override)
     if sketch_id is not None and cfg.folders:
-        if sketch_id in cfg.folders:
-            return int(cfg.folders[sketch_id])
+        # Keys are sketch ids as text; tolerate ints from code.
+        folders = {str(k): v for k, v in cfg.folders.items()}
+        if str(sketch_id) in folders:
+            return int(folders[str(sketch_id)])
     if human_query_fn is None:
         return None
     situation = (
@@ -996,7 +1017,7 @@ def _maybe_build_openrelik_tools(
     config: InvestigatorConfig,
     enable_flag: bool,
     cache_dir,
-    sketch_id: int | None = None,
+    sketch_id: str | None = None,
     folder_override: int | None = None,
     human_query_fn: HumanQueryFn | None = None,
 ):
@@ -1105,9 +1126,7 @@ def _agentic_runner(
     from ghost_investigator.agentic.worker import (
         AgenticSubQuestionRunner,
     )
-    backend = backend_caching.DedupingBackend(
-        backend_registry.create('opensearch', tools=ts_tools),
-    )
+    backend = backend_caching.DedupingBackend(ts_tools.backend)
     return AgenticSubQuestionRunner(
         backend=backend,
         config=config,

@@ -15,7 +15,6 @@
 
 import sqlite3
 import sys
-import types
 from pathlib import Path
 from unittest import mock
 
@@ -25,32 +24,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-_TS_MOCK = types.ModuleType('timesketch_api_client')
-_TS_MOCK.search = types.ModuleType(
-    'timesketch_api_client.search'
-)
-_TS_MOCK.sketch = types.ModuleType(
-    'timesketch_api_client.sketch'
-)
-_TS_MOCK.config = types.ModuleType(
-    'timesketch_api_client.config'
-)
-_TS_MOCK.search.Search = mock.MagicMock
-_TS_MOCK.search.DateRangeChip = mock.MagicMock
-_TS_MOCK.sketch.Sketch = mock.MagicMock
-_TS_MOCK.config.get_client = mock.MagicMock
-sys.modules.setdefault(
-    'timesketch_api_client', _TS_MOCK
-)
-sys.modules.setdefault(
-    'timesketch_api_client.search', _TS_MOCK.search
-)
-sys.modules.setdefault(
-    'timesketch_api_client.sketch', _TS_MOCK.sketch
-)
-sys.modules.setdefault(
-    'timesketch_api_client.config', _TS_MOCK.config
-)
 
 from ghost_investigator.agents.memory_agent import (  # noqa: E402
     _CREATE_TABLE_SQL,
@@ -74,7 +47,7 @@ CREATE TABLE IF NOT EXISTS forensic_memories (
     artifact_name    TEXT    NOT NULL UNIQUE,
     artifact_type    TEXT    NOT NULL,
     description      TEXT    NOT NULL,
-    opensearch_query TEXT    NOT NULL DEFAULT '',
+    query TEXT    NOT NULL DEFAULT '',
     tags             TEXT    NOT NULL DEFAULT '',
     source           TEXT    NOT NULL DEFAULT 'builtin',
     confidence       REAL    NOT NULL DEFAULT 0.8,
@@ -104,7 +77,7 @@ def _sample_entry(
         'Windows hosts — attackers write a binary path here '
         'to survive reboots.'
     ),
-    opensearch_query: str = 'registry_path:*\\Run\\*',
+    query: str = 'registry_path:*\\Run\\*',
 ) -> ForensicMemoryEntry:
     """Construct a minimal ForensicMemoryEntry for tests."""
     return ForensicMemoryEntry(
@@ -113,7 +86,7 @@ def _sample_entry(
         artifact_name=artifact_name,
         artifact_type='registry_key',
         description=description,
-        opensearch_query=opensearch_query,
+        query=query,
         tags=['persistence', 'registry'],
         confidence=0.85,
     )

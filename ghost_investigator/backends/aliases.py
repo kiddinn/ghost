@@ -11,7 +11,10 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Alias-aware rewriting of OpenSearch query strings.
+"""Alias-aware rewriting of query strings.
+
+Works for any dialect whose quoted phrases and parenthesised ``OR``
+groups look like Lucene's (Lucene and TSQ both do).
 
 Once the identity map (see :mod:`entity_extraction`) knows that
 ``jdoe``, ``CORP\\jdoe``, and ``S-1-5-21-…-1104`` are three forms
@@ -41,14 +44,14 @@ if TYPE_CHECKING:
     from ghost_investigator.sigs.common_models import EntityRef
 
 
-def _escape_for_lucene_value(value: str) -> str:
-    """Escape double quotes and backslashes for a Lucene phrase."""
+def _escape_phrase(value: str) -> str:
+    """Escape double quotes and backslashes for a quoted phrase."""
     return value.replace('\\', '\\\\').replace('"', '\\"')
 
 
 def _build_or_clause(forms: list[str]) -> str:
     quoted = [
-        '"{0}"'.format(_escape_for_lucene_value(f))
+        '"{0}"'.format(_escape_phrase(f))
         for f in forms
         if f
     ]

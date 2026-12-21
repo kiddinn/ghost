@@ -51,6 +51,13 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# pylint: disable=wrong-import-position
+from ghost_investigator.backends import filters  # noqa: E402
+from ghost_investigator.backends.timesketch.dialect import (  # noqa: E402
+    compile_tsq,
+)
+
 
 # ForensicArtifacts ``supported_os`` value -> our platform key.
 _OS_MAP = {
@@ -211,18 +218,18 @@ def _registry_leaf(key: str) -> str | None:
 def _synthesize_query(
     artifact_type: str, locations: list[str],
 ) -> str:
-    """Conservative Timesketch query hint, or '' when unclear."""
+    """Conservative Timesketch (TSQ) query hint, or '' when unclear."""
     if artifact_type == 'file_path':
         for loc in locations:
             leaf = _clean_leaf(loc)
             if leaf:
-                return 'filename:"{0}"'.format(leaf)
+                return compile_tsq(filters.text(leaf, 'filename'))
         return ''
     if artifact_type == 'registry_key':
         for loc in locations:
             leaf = _registry_leaf(loc)
             if leaf:
-                return 'key_path:*{0}*'.format(leaf)
+                return compile_tsq(filters.text(leaf, 'key_path'))
         return ''
     return ''
 
@@ -324,7 +331,7 @@ def convert_artifact(art: dict) -> list[dict]:
             'artifact_name': artifact_name,
             'artifact_type': artifact_type,
             'description': description,
-            'opensearch_query': query,
+            'query': query,
             'tags': _build_tags(
                 name, aliases, platform, artifact_type, doc,
             ),

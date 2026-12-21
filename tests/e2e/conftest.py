@@ -15,7 +15,7 @@
 
 Provides a minimal ``InvestigatorConfig`` with tight loop bounds and a
 ``run_scenario`` driver that wires the real orchestrator against a
-``FakeSketch`` + ``FakeDSPyModule`` stack.
+``FakeSketch`` (a router-backed backend) + ``FakeDSPyModule`` stack.
 
 LM construction is neutralised by patching ``build_lm`` and
 ``get_agent_lm`` at each consuming module (``config``, ``base_agent``,
@@ -25,15 +25,12 @@ modules on each agent are then replaced with ``FakeDSPyModule`` via
 """
 
 import contextlib
-import json
 from typing import Any
-from typing import Callable
 from unittest import mock
 
 import pytest
 
 from tests.conftest import E2EScenario
-from tests.conftest import FakeSearch
 from tests.conftest import FakeSketch
 from tests.conftest import build_query_router
 from tests.conftest import wire_scenario
@@ -69,21 +66,6 @@ def e2e_config():
     )
 
 
-def _fake_search_factory(
-    fake_sketch: FakeSketch,
-) -> Callable[..., FakeSearch]:
-    """Return a callable that produces ``FakeSearch`` instances.
-
-    The real ``ts_search.Search`` constructor takes a ``sketch=``
-    kwarg; the factory binds every search to the provided fake
-    sketch so all queries route through the scenario.
-    """
-    def _make(*args: Any, **kwargs: Any) -> FakeSearch:
-        del args, kwargs
-        return FakeSearch(sketch=fake_sketch)
-    return _make
-
-
 @contextlib.contextmanager
 def _patch_llm_layer():
     """Neutralise all LM construction sites used by the orchestrator.
@@ -115,21 +97,6 @@ def _patch_llm_layer():
 
 
 @contextlib.contextmanager
-def _patch_ts_search(fake_sketch: FakeSketch):
-    """Patch ``ts_search.Search`` and ``DateRangeChip`` in ts_tools."""
-    with mock.patch(
-        'ghost_investigator.backends.opensearch.tools'
-        '.ts_search.Search',
-        side_effect=_fake_search_factory(fake_sketch),
-    ), mock.patch(
-        'ghost_investigator.backends.opensearch.tools'
-        '.ts_search.DateRangeChip',
-        new=mock.MagicMock,
-    ):
-        yield
-
-
-@contextlib.contextmanager
 def _patch_agentic_worker(scenario: E2EScenario):
     """Swap the worker's ReAct loop for the scenario's tool scripts."""
     from ghost_investigator import pipeline
@@ -144,28 +111,7 @@ def _patch_agentic_worker(scenario: E2EScenario):
         runner._lm = mock.MagicMock()
         return runner
 
-    sources = set(
-        getattr(getattr(scenario.schema_summary, 'schema_summary', None),
-                'data_sources', None) or [])
-
-    def _aggregation(self, dsl: dict) -> dict:
-        """Answer ``coverage()``'s by-type aggregation from the schema."""
-        del self
-        by_type = (dsl.get('aggs') or {}).get('by_type')
-        if not by_type:
-            return {}
-        query = json.dumps(dsl.get('query'))
-        return {'by_type': {'buckets': [
-            {'key': d, 'doc_count': 1,
-             'first': {'value_as_string': '2026-01-01T00:00:00Z'},
-             'last': {'value_as_string': '2026-12-31T23:59:59Z'}}
-            for d in sorted(sources) if d in query
-        ]}}
-
-    with mock.patch.object(pipeline, '_agentic_runner', _scripted), \
-            mock.patch(
-                'ghost_investigator.backends.opensearch.ts.client'
-                '.TimesketchClient.run_aggregation_dsl', _aggregation):
+    with mock.patch.object(pipeline, '_agentic_runner', _scripted):
         yield
 
 
@@ -174,9 +120,9 @@ def run_scenario(e2e_config):
     """Return a driver callable that runs ``scenario`` end-to-end.
 
     The driver builds a ``FakeSketch`` from the scenario's query
-    results and field mappings, neutralises the LM layer, patches
-    ``ts_search.Search``/``DateRangeChip``, constructs the real
-    ``TimesketchTools``/``PandasTools``/``InvestigatorOrchestrator``
+    results and field mappings, neutralises the LM layer, constructs
+    the real
+    ``SketchTools``/``PandasTools``/``InvestigatorOrchestrator``
     against fake sketch, wires the scenario's canned DSPy responses
     onto the real agents, and returns
     ``orchestrator.run(sketch_id, question)``.
@@ -192,13 +138,17 @@ def run_scenario(e2e_config):
     def _driver(scenario: E2EScenario):
         config = e2e_config
         router = build_query_router(scenario)
+        # ``coverage()`` reads the scenario schema's data sources.
+        sources = set(
+            getattr(getattr(scenario.schema_summary, 'schema_summary',
+                            None), 'data_sources', None) or [])
         fake_sketch = FakeSketch(
             query_router=router,
             field_mappings=scenario.field_mappings,
             sketch_id=scenario.sketch_id,
+            coverage_sources=sources,
         )
-        with _patch_llm_layer(), _patch_ts_search(fake_sketch), \
-                _patch_agentic_worker(scenario):
+        with _patch_llm_layer(), _patch_agentic_worker(scenario):
             from ghost_investigator.manager import AgentManager
             from ghost_investigator.module_factory import (
                 ModuleFactory,
@@ -209,9 +159,7 @@ def run_scenario(e2e_config):
             from ghost_investigator.tools.pandas_tools import (
                 PandasTools,
             )
-            from ghost_investigator.backends.opensearch.tools import (
-                TimesketchTools,
-            )
+            from ghost_investigator.pipeline import make_tools
 
             factory = ModuleFactory(config)
             agents = AgentManager.create_agents(
@@ -225,7 +173,7 @@ def run_scenario(e2e_config):
                 ],
                 factory=factory,
             )
-            ts_tools = TimesketchTools(
+            ts_tools = make_tools(
                 config,
                 fake_sketch,
                 cache_dir=None,

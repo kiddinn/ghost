@@ -57,6 +57,12 @@ def _parse_json_object(value: Any) -> dict | None:
     raise ValueError('expected a JSON object or null')
 
 
+# A Timesketch sketch id: a 10-character public id on the current
+# server. Integer ids (older saved state) are kept as their text.
+SketchId = Annotated[str, pydantic.BeforeValidator(
+    lambda value: value if isinstance(value, str) else str(value))]
+
+
 # A free-form JSON object as an LLM output field. Structured-output
 # APIs (Anthropic, OpenAI strict mode) reject open-ended object
 # schemas, so the schema asks for a JSON-encoded string; validation

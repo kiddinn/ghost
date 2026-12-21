@@ -172,7 +172,7 @@ class TestPackageResult:
         update = package_result(state, ctx)
 
         result = update['_investigation_result']
-        assert result.sketch_id == 42
+        assert result.sketch_id == '42'
         assert result.iterations_used == 2
         assert len(result.findings) == 1
         ctx.notify_fn.assert_any_call(

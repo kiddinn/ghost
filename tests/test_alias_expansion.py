@@ -22,7 +22,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from ghost_investigator.backends.opensearch.aliases import (  # noqa: E402
+from ghost_investigator.backends.aliases import (  # noqa: E402
     expand_aliases,
 )
 from ghost_investigator.sigs.common_models import (  # noqa: E402

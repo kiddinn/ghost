@@ -14,7 +14,7 @@
 """Run live evals: scenarios x model profiles x repetitions.
 
 Every run uses the real ``run_investigation`` pipeline against an
-``InMemorySketch``. DSPy's response cache is disabled so repetitions
+fake Timesketch server that evaluates TSQ in memory. DSPy's response cache is disabled so repetitions
 are independent, and investigator persistence (memory DB, sketch
 context, session cache) points at a per-run temp directory so runs
 cannot learn from each other.
@@ -165,7 +165,7 @@ def run_once(
     judge_lm: dspy.LM | None,
     base_config: str | None = None,
     investigate: Investigate = _default_investigate,
-    backend: str = 'opensearch',
+    backend: str = 'timesketch',
     calls_path: pathlib.Path | None = None,
 ) -> dict:
     """Run one scenario under one profile and score it.
@@ -381,7 +381,7 @@ class SuiteOptions:
     results_dir: pathlib.Path = DEFAULT_RESULTS_DIR
     base_config: str | None = None
     use_judge: bool = True
-    backend: str = 'opensearch'
+    backend: str = 'timesketch'
     record_llm_calls: bool = True
 
 
@@ -481,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--base-config', default=None)
     parser.add_argument('--no-judge', action='store_true')
     parser.add_argument(
-        '--backend', default='opensearch', choices=sorted(targets.TARGETS),
+        '--backend', default='timesketch', choices=sorted(targets.TARGETS),
         help='Search backend whose fake holds the scenario events.',
     )
     parser.add_argument(

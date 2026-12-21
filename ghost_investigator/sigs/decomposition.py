@@ -164,7 +164,7 @@ class DecomposeQuestion(dspy.Signature):
 
     Decompose into specific, independently answerable
     sub-questions that can each be addressed by a
-    targeted OpenSearch query. Base the decomposition on
+    targeted query on the sketch. Base the decomposition on
     the available data. When previous_findings_summary is
     non-empty, avoid re-asking questions that were already
     answered and focus on what remains unknown.
