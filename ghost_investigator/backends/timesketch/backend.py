@@ -24,11 +24,11 @@ holds the timeline id. Server limits shape the read paths:
 - Aggregations are pipe stages (``| top``, ``| count by bucket``,
   ``| stats distinct``).
 
-Writes use the event-annotations API (tags and comments with
-``by_agent``). Stars reject agents, saved searches, stories and sketch
-attributes do not exist; ``SketchTools`` reports those as kept in the
-Ghost report. A server without the annotation endpoints answers 404 or
-405, which becomes ``NotImplementedError`` so the same notice applies.
+Writes use the event-annotations API (stars, tags and comments with
+``by_agent``). Saved searches, stories and sketch attributes do not
+exist; ``SketchTools`` reports those as kept in the Ghost report. A
+server without the annotation endpoints answers 404 or 405, which
+becomes ``NotImplementedError`` so the same notice applies.
 """
 
 from __future__ import annotations
@@ -428,11 +428,19 @@ class TimesketchBackend:
             self._annotate(self._client.add_comment, ref, body)
 
     def label_events(self, refs: list[base.EventRef], label: str) -> None:
-        # Stars are human-only on this server; an agent's label is a
-        # tag so analysts can still filter on it (``tag:label``).
+        if label == dialect.STAR_LABEL:
+            for ref in refs:
+                self._annotate(self._client.star, ref)
+            return
+        # Other labels are stored as tags so analysts can filter on
+        # them (``tag:label``).
         self.tag_events(refs, [label])
 
     def unlabel_events(self, refs: list[base.EventRef], label: str) -> None:
+        if label == dialect.STAR_LABEL:
+            for ref in refs:
+                self._annotate(self._client.unstar, ref)
+            return
         self.untag_events(refs, [label])
 
     def save_view(
@@ -447,11 +455,11 @@ class TimesketchBackend:
         return '{0:s}/sketch/{1:s}/events?{2:s}'.format(
             self._ui_url, self.sketch_id, urlencode({'q': query}))
 
-    def _annotate(self, method, ref: base.EventRef, value: str) -> None:
+    def _annotate(self, method, ref: base.EventRef, *args: str) -> None:
         if not self._annotations:
             raise NotImplementedError('event annotations')
         try:
-            method(self.sketch_id, ref.collection, ref.event_id, value)
+            method(self.sketch_id, ref.collection, ref.event_id, *args)
         except ts_client.ApiError as exception:
             if exception.status in (404, 405) and _route_missing(exception):
                 self._annotations = False

@@ -293,11 +293,21 @@ class TestWrites:
         assert server.comments == [{'event': key, 'body': 'Why this matters',
                                     'by_agent': True}]
 
-    def test_label_becomes_tag_because_agents_cannot_star(self):
-        server = fake.FakeServer(_events(1))
-        _backend(server).label_events(
-            [base.EventRef(fake.TIMELINE, 'e000')], 'suspicious')
-        assert server.tags[(fake.TIMELINE, 'e000')][0]['tag'] == 'suspicious'
+    def test_star_label_uses_star_endpoint_and_other_labels_become_tags(self):
+        server = fake.FakeServer(_events(2), evaluate=True)
+        backend = _backend(server)
+        ref0 = base.EventRef(fake.TIMELINE, 'e000')
+        ref1 = base.EventRef(fake.TIMELINE, 'e001')
+        backend.label_events([ref0], '__ts_star')
+        assert server.stars[(fake.TIMELINE, 'e000')] == {'by_agent': True}
+        assert (fake.TIMELINE, 'e000') not in server.tags
+        found = backend.search(f.eq('label', '__ts_star'),
+                               return_fields=['username'])
+        assert found.refs == [ref0]
+        backend.unlabel_events([ref0], '__ts_star')
+        assert server.stars == {}
+        backend.label_events([ref1], 'suspicious')
+        assert server.tags[(fake.TIMELINE, 'e001')][0]['tag'] == 'suspicious'
 
     def test_missing_event_is_skipped(self):
         server = fake.FakeServer(_events(1))

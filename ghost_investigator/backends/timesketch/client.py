@@ -251,6 +251,16 @@ class Client:
 
     # -- annotations (event-annotations feature) ----------------------
 
+    def star(self, sketch_id: str, timeline_id: str, event_id: str) -> None:
+        """Star an event as an agent (idempotent)."""
+        self.request('PUT', _event_path(sketch_id, timeline_id, event_id)
+                     + '/star', json={'by_agent': True})
+
+    def unstar(self, sketch_id: str, timeline_id: str, event_id: str) -> None:
+        """Remove an event's star (idempotent)."""
+        self.request('DELETE', _event_path(sketch_id, timeline_id, event_id)
+                     + '/star')
+
     def add_tag(self, sketch_id: str, timeline_id: str, event_id: str,
                 tag: str) -> None:
         """Tag an event as an agent (idempotent)."""

@@ -97,6 +97,7 @@ class FakeServer:
         self.query_events: dict[str, list[str]] = {}
         self.errors: dict[str, tuple[int, dict]] = {}
         self.requests: list[tuple[str, str, dict, object]] = []
+        self.stars: dict[tuple[str, str], dict] = {}
         self.tags: dict[tuple[str, str], list[dict]] = {}
         self.comments: list[dict] = []
         self.session = _Session(self)
@@ -177,7 +178,7 @@ class FakeServer:
             keys = sorted({k for e in self.events for k in e['attributes']})
             return FakeResponse(200, {'fields': keys})
         match = re.fullmatch(
-            re.escape(base) + r'/events/([^/]+)/([^/]+)(/tags(?:/(.+))?|'
+            re.escape(base) + r'/events/([^/]+)/([^/]+)(/star|/tags(?:/(.+))?|'
             r'/comments)?', path)
         if match:
             return self._event_route(method, match, json)
@@ -208,6 +209,7 @@ class FakeServer:
         """An event as the TSQ engine sees it (annotations included)."""
         key = (stored['timeline_id'], stored['event_id'])
         return {**stored,
+                'starred': key in self.stars,
                 'tags': [t['tag'] for t in self.tags.get(key, [])],
                 'comments': [c for c in self.comments
                              if c['event'] == key]}
@@ -291,11 +293,13 @@ class FakeServer:
             else:
                 fields[col] = str(stored['attributes'].get(col, ''))
         key = (stored['timeline_id'], stored['event_id'])
+        star = self.stars.get(key)
         return {'event_id': stored['event_id'],
                 'timeline_id': stored['timeline_id'],
                 'timestamp': stored['timestamp'],
                 'message': stored['message'], 'timestamp_raw': None,
-                'fields': fields, 'starred': False,
+                'fields': fields, 'starred': star is not None,
+                'starred_by_agent': bool(star and star.get('by_agent')),
                 'tags': self.tags.get(key, []), 'comment_count': 0}
 
     def _event_route(self, method, match, body) -> FakeResponse:
@@ -314,6 +318,15 @@ class FakeServer:
         if stored is None:
             return FakeResponse(404, {'detail': 'Event not found'})
         key = (timeline_id, event_id)
+        if sub == '/star' and method == 'PUT':
+            by_agent = bool((body or {}).get('by_agent', False))
+            self.stars[key] = {'by_agent': by_agent}
+            return FakeResponse(200, {'starred': True, 'by_agent': by_agent,
+                                      'author': None, 'created_at': None})
+        if sub == '/star' and method == 'DELETE':
+            self.stars.pop(key, None)
+            return FakeResponse(200, {'starred': False, 'by_agent': False,
+                                      'author': None, 'created_at': None})
         if sub == '/tags' and method == 'POST':
             tags = self.tags.setdefault(key, [])
             if not any(t['tag'] == body['tag'] for t in tags):
