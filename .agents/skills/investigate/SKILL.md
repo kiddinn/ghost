@@ -161,7 +161,7 @@ After presenting the result, the analyst may ask follow-up questions in the same
 - If the follow-up is a refinement of the same question (e.g., "dig deeper into the RDP finding"), run `ghost` again with `--resume` so the checkpoint and previously discovered entities carry over.
 - If the follow-up is a distinct question, run a fresh investigation without `--resume`.
 - If the analyst asks to open specific evidence, give them the link from the evidence ref (it opens the Timesketch events page with the query), or the tag name to search for (`tag:"<name>"`).
-- If the analyst asks about the tool itself (how it decomposes, what agents are available, config format), read the relevant files in the project (`ghost_investigator/agents/*`, `CLAUDE.md`) to answer accurately.
+- If the analyst asks about the tool itself (how it decomposes, what agents are available, config format), read the relevant files in the project (`ghost_investigator/agents/*`, `AGENTS.md`) to answer accurately.
 
 ## Step 4b — Hints and side questions while a run is going
 

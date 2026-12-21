@@ -6,7 +6,7 @@ This project follows the [Google Python Style Guide](https://google.github.io/st
 | Element | Convention | Example |
 |---------|-----------|---------|
 | Modules/packages | `lower_with_under` | `query_expert.py` |
-| Classes | `CapWords` | `InvestigatorOrchestrator` |
+| Classes | `CapWords` | `AgenticSubQuestionRunner` |
 | Functions/methods | `lower_with_under()` | `run_investigation()` |
 | Constants | `CAPS_WITH_UNDER` | `MAX_ITERATIONS` |
 | Internal items | leading `_` | `_use_lm()` |

@@ -85,9 +85,7 @@ falls back, so adding a new worker server-side surfaces immediately.
 | #5 (`consult_data_gathering`) | Before submitting collection jobs | `proceed`, `proceed:<id>[,...]`, `skip`, `modify` |
 | #5a (`consult_deferred_analysis`) | Before running expensive analyses | `proceed`, `proceed:<id>[,...]`, `skip:<id>[,...]`, `defer-to-end`, `cancel-all` |
 
-Both gates honor the standard `--hitl` CLI flag and the existing host loop
-in `graph/hitl.py`. Without `--hitl` the gates auto-skip (no analyst, no
-prompt) and the queues persist for review at the next interactive run.
+Both gates honor the standard `--hitl` CLI flag. Without `--hitl` the gates auto-skip (no analyst, no prompt) and the queues persist for review at the next interactive run.
 
 ## Failure modes
 

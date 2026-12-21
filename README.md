@@ -72,7 +72,7 @@ Case knowledge consultation happens per sub-question — an LLM call selects onl
 
 ## Architecture
 
-The full module map is in [`.claude/docs/architecture.md`](.claude/docs/architecture.md). The parts that matter for orientation:
+The full module map is in [`docs/dev/architecture.md`](docs/dev/architecture.md). The parts that matter for orientation:
 
 ```
 ghost_investigator/
@@ -92,7 +92,7 @@ ghost_investigator/
 └── data/                    # Query templates, playbooks, artefact references (TSQ / neutral filters)
 
 evals/                       # Live-model evals over a fake Timesketch server that evaluates TSQ
-.claude/skills/investigate/  # Claude Code skill: shells out to ghost --json-output
+.agents/skills/investigate/  # Cross-agent skill: shells out to ghost --json-output
 ```
 
 ### Key components
@@ -301,7 +301,7 @@ ghost --sketch-id AB12CD34EF
 | `--save / --no-save` | full: save, quick: no | Whether to tag evidence in the sketch during the run |
 | `--json-output` | off | Deprecated alias for `--report json` |
 
-See [`.claude/docs/commands.md`](.claude/docs/commands.md) for the rest (`--quick`, `--full`, `--hint`, `--ask`, `--case-context`, OpenRelik flags, ...).
+See [`docs/dev/commands.md`](docs/dev/commands.md) for the rest (`--quick`, `--full`, `--hint`, `--ask`, `--case-context`, OpenRelik flags, ...).
 
 ---
 
@@ -414,7 +414,7 @@ Ghost can be used from coding/AI agents in two ways:
 
 Or run `ghost-mcp --server https://timesketch.example.com` directly after `pip install -e .`.
 
-2. **Batch skill (`.claude/skills/investigate/SKILL.md`)** — from inside Claude Code you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
+2. **Batch skill (`.agents/skills/investigate/SKILL.md`)** — in any Agent Skills–compatible harness (Antigravity, Claude Code, Codex, Cursor) you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
 
 ---
 

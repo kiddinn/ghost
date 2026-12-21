@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to AI coding agents and contributors working with code in this repository.
 
 ## Project Overview
 
@@ -12,13 +12,14 @@ This project is **Apache-2.0**. **Never** add GPL/copyleft-licensed code, data, 
 
 ## Documentation Index
 
-Detailed reference docs live under `.claude/docs/`. Read the file for the topic you need:
+Detailed reference docs live under `docs/dev/`. Read the file for the topic you need:
 
-- [.claude/docs/commands.md](.claude/docs/commands.md) — install, CLI flags, JSON output, resume, HITL, Sigma import, pytest, virtualenv
-- [.claude/docs/architecture.md](.claude/docs/architecture.md) — directory tree and per-module responsibilities
-- [.claude/docs/investigation_loop.md](.claude/docs/investigation_loop.md) — Planner–Worker investigation loop (schema → Lead Investigator + parallel workers → verify → report)
-- [.claude/docs/design_decisions.md](.claude/docs/design_decisions.md) — invariants and rationale (raw-events-never-leave, two-phase queries, hypothesis tracking, ATT&CK-aware decomposition, memory tiers, HITL gating, etc.)
-- [.claude/docs/configuration.md](.claude/docs/configuration.md) — YAML config knobs, persistent SQLite paths, programmatic API
-- [.claude/docs/openrelik.md](.claude/docs/openrelik.md) — OpenRelik integration: prerequisites, HITL gates, cli_spec future-proofing pattern, failure modes
-- [.claude/docs/code_style.md](.claude/docs/code_style.md) — Google Python style: naming, formatting, imports, docstrings, type annotations
-- [.claude/docs/threat_model.md](.claude/docs/threat_model.md) — prompt injection: untrusted inputs, side-effecting sinks, the `untrusted.mark` boundary, memory hygiene
+- [docs/dev/commands.md](docs/dev/commands.md) — install, CLI flags, MCP server (`ghost-mcp`), JSON output, resume, HITL, Sigma import, pytest
+- [docs/dev/architecture.md](docs/dev/architecture.md) — directory tree and per-module responsibilities
+- [docs/dev/investigation_loop.md](docs/dev/investigation_loop.md) — Planner–Worker investigation loop (schema → Lead Investigator + parallel workers → verify → report)
+- [docs/dev/design_decisions.md](docs/dev/design_decisions.md) — invariants and rationale (raw-events-never-leave, cited evidence, hypothesis tracking, memory tiers, native runtime, etc.)
+- [docs/dev/configuration.md](docs/dev/configuration.md) — YAML config knobs, persistent SQLite paths, programmatic API
+- [docs/dev/case_intake.md](docs/dev/case_intake.md) — structured case tasking (`--case-context` YAML and interactive intake)
+- [docs/dev/openrelik.md](docs/dev/openrelik.md) — OpenRelik integration: prerequisites, HITL gates, cli_spec future-proofing pattern, failure modes
+- [docs/dev/code_style.md](docs/dev/code_style.md) — Google Python style: naming, formatting, imports, docstrings, type annotations
+- [docs/dev/threat_model.md](docs/dev/threat_model.md) — prompt injection: untrusted inputs, side-effecting sinks, the `untrusted.mark` boundary, memory hygiene

@@ -22,7 +22,7 @@ A field present-but-empty in the YAML (e.g. `iocs: []`) counts as "answered: non
 ## How each field is consumed
 
 - `iocs` → `CaseContext.to_entity_refs()` → deduped typed `EntityRef`s appended to `state.entities_discovered` in `pipeline._build_initial_graph_state`.
-- `incident_summary` + `time_anchors` + `iocs` → `CaseContext.anchors_prompt()` → the `case_anchors` input field of `DecomposeQuestion` (soft prior; current-case signals still win, and every sub-question is schema-gated). Empty when no context → decomposition is byte-identical to the no-context path.
+- `incident_summary` + `time_anchors` + `iocs` → `CaseContext.anchors_prompt()` → the `case_context` input passed to the Lead Investigator (`agentic/planner.py`) and each sub-question worker (`agentic/worker.py`). Empty when no context is supplied.
 
 ## Programmatic / skill use
 

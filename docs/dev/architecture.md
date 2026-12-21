@@ -92,7 +92,7 @@ ghost_investigator/
 └── tools/
     ├── pandas_tools.py        # Local result summarisation (raw events never sent to LLM)
     ├── openrelik_tools.py     # OpenRelik integration: Protocol + MockOpenRelikTools (test/dev) + RealOpenRelikTools (Step 11, shells out to `openrelik` Go CLI)
-    └── openrelik_cli_spec.py  # Pinned CLI surface (commands, JSON keys, worker → capability taxonomy); future-proofing layer, only file to edit on CLI upgrades. See .claude/docs/openrelik.md
+    └── openrelik_cli_spec.py  # Pinned CLI surface (commands, JSON keys, worker → capability taxonomy); future-proofing layer, only file to edit on CLI upgrades. See docs/dev/openrelik.md
 
 scripts/
 ├── build_windows_event_db.py      # Build Windows Event ID + Sysmon SQLite DB
@@ -104,6 +104,6 @@ scripts/
 evals/                         # Live-model evals: scenarios, metrics, judge
 └── engine/                    # Fake Timesketch REST server (server.py) + in-memory TSQ engine (tsq.py)
 
-.claude/skills/investigate/
-└── SKILL.md                   # Claude Code skill that shells out to `ghost --json-output`
+.agents/skills/investigate/
+└── SKILL.md                   # Cross-agent skill that shells out to `ghost --json-output`
 ```
