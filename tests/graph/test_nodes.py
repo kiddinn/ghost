@@ -26,14 +26,9 @@ from unittest import mock
 import pandas as pd
 import pytest
 
-from ghost_investigator.graph.data_sufficiency import (
-    data_sufficiency_check,
-)
 from ghost_investigator.graph.nodes import (
     apply_verification_demotions,
     compile_report,
-    consult_post_decomposition,
-    consult_post_verification,
     decompose_question,
     explore_schema,
     init,
@@ -183,21 +178,6 @@ class TestPackageResult:
                 'is_complete': True,
             },
         )
-
-
-# ── Data-sufficiency seam ───────────────────────────────────────
-
-
-class TestDataSufficiencyNoOp:
-
-    def test_data_sufficiency_check_is_no_op_in_v1(self):
-        state = GraphState(question='q', sketch_id=1)
-        ctx = _mock_ctx()
-
-        update = data_sufficiency_check(state, ctx)
-
-        assert update == {}
-        ctx.notify_fn.assert_not_called()
 
 
 # ── Schema and anti-forensics ───────────────────────────────────
@@ -452,123 +432,6 @@ class TestDecomposeQuestion:
 
         assert update == {}
         ctx.investigator.decompose.assert_not_called()
-
-
-# ── HITL gates ──────────────────────────────────────────────────
-
-
-class TestConsultPostDecomposition:
-
-    def _three_subq(self):
-        # Narrow plans (<3) skip the gate by design; tests that
-        # exercise the gate firing need >=3 sub-questions.
-        return [
-            SubQuestion(
-                hypothesis='test hypothesis.', question=q,
-                data_requirements='evt', priority=1,
-            )
-            for q in ('sq1', 'sq2', 'sq3')
-        ]
-
-    def test_consult_post_decomposition_builds_payload(self):
-        pending = self._three_subq()
-        state = GraphState(
-            question='q',
-            sketch_id=1,
-            plan=InvestigationPlan(
-                sub_questions=list(pending),
-                reasoning='r',
-            ),
-            pending=pending,
-        )
-        ctx = _mock_ctx(human_query_fn=lambda *_: 'ok')
-
-        update = consult_post_decomposition(state, ctx)
-
-        payload = update['pending_hitl']
-        assert payload['gate_name'] == 'consult_post_decomposition'
-        assert 'sq1' in payload['situation']
-        ctx.notify_fn.assert_any_call(
-            'hitl_gate_pending',
-            {'gate_name': 'consult_post_decomposition'},
-        )
-
-    def test_consult_post_decomposition_skips_narrow_plan(self):
-        # 2 sub-questions = narrow. No prompt fires even with
-        # human_query_fn bound -- the decomposer already capped
-        # the work and re-asking the analyst is theatre.
-        pending = self._three_subq()[:2]
-        state = GraphState(
-            question='q',
-            sketch_id=1,
-            plan=InvestigationPlan(
-                sub_questions=list(pending),
-                reasoning='r',
-            ),
-            pending=pending,
-        )
-        ctx = _mock_ctx(human_query_fn=lambda *_: 'ok')
-
-        update = consult_post_decomposition(state, ctx)
-
-        assert update == {}
-
-    def test_consult_post_decomposition_skips_without_human_fn(self):
-        state = GraphState(
-            question='q',
-            sketch_id=1,
-            pending=[
-                SubQuestion(
-                    hypothesis='test hypothesis.', question='sq1',
-                    data_requirements='evt',
-                    priority=1,
-                ),
-            ],
-        )
-        ctx = _mock_ctx(human_query_fn=None)
-
-        update = consult_post_decomposition(state, ctx)
-
-        assert update == {}
-
-
-class TestConsultPostVerification:
-
-    def test_consult_post_verification_builds_payload(self):
-        outcome = VerificationOutcome(
-            verifications=[
-                FindingVerification(
-                    sub_question='sq1',
-                    verdict=FindingVerdict.UNSUPPORTED,
-                    rationale='overreach',
-                    remediation_directive=None,
-                ),
-            ],
-            passed=False,
-            round_number=0,
-            unresolved=['sq1'],
-        )
-        state = GraphState(
-            question='q',
-            sketch_id=1,
-            verification_rounds=[outcome],
-        )
-        ctx = _mock_ctx(human_query_fn=lambda *_: 'accept')
-
-        update = consult_post_verification(state, ctx)
-
-        payload = update['pending_hitl']
-        assert payload['gate_name'] == 'consult_post_verification'
-        assert 'overreach' in payload['situation']
-        assert update['analyst_consulted_in_verify'] is True
-
-    def test_consult_post_verification_skips_without_rounds(self):
-        state = GraphState(question='q', sketch_id=1)
-        ctx = _mock_ctx(human_query_fn=lambda *_: 'accept')
-
-        update = consult_post_verification(state, ctx)
-
-        assert update == {}
 
 
 # ── Loop bookkeeping ────────────────────────────────────────────

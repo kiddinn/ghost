@@ -47,13 +47,6 @@ from ghost_investigator.sigs.assessment import (
     EvaluateHypothesis,
     SummariseIterations,
 )
-from ghost_investigator.sigs.correlation import (
-    CorrelateFindings,
-)
-from ghost_investigator.sigs.data_requirements import (
-    AssessDataRequirements,
-    ClassifyDataGap,
-)
 from ghost_investigator.sigs.decomposition import (
     ClassifyToAttack,
     DecomposeQuestion,
@@ -230,13 +223,6 @@ class ModuleFactory:
         )
 
     @property
-    def correlate_findings(self) -> object:
-        return self._get_or_create(
-            'correlate_findings',
-            lambda: dspy.Predict(CorrelateFindings),
-        )
-
-    @property
     def detect_contradiction(self) -> object:
         return self._get_or_create(
             'detect_contradiction',
@@ -313,23 +299,6 @@ class ModuleFactory:
         return self._get_or_create(
             'answer_quickly',
             lambda: dspy.Predict(AnswerQuickly),
-        )
-
-    @property
-    def assess_data_requirements(self) -> object:
-        # ``Predict`` because this is structured enumeration; a
-        # reasoning chain adds tokens without adding faithfulness.
-        return self._get_or_create(
-            'assess_data_requirements',
-            lambda: dspy.Predict(AssessDataRequirements),
-        )
-
-    @property
-    def classify_data_gap(self) -> object:
-        # ``Predict`` because this is a four-way labelling task.
-        return self._get_or_create(
-            'classify_data_gap',
-            lambda: dspy.Predict(ClassifyDataGap),
         )
 
     @property

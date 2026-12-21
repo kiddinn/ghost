@@ -8,6 +8,5 @@ requests
 luqum>=0.13  # Lucene -> TSQ for pre-TSQ memory databases and drop-ins
 plotly>=5.0
 markdown>=3.5
-burr>=0.40
 pefile>=2024.8.26
 python-evtx>=0.7.4

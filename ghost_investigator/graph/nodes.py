@@ -484,69 +484,6 @@ def decompose_question(state: GraphState, ctx: RunContext) -> dict:
 _HITL_POST_DECOMPOSITION_SKIP_BELOW = 3
 
 
-def consult_post_decomposition(
-    state: GraphState, ctx: RunContext,
-) -> dict:
-    """HITL gate after decomposition.
-
-    Builds a ``pending_hitl`` payload describing the proposed
-    decomposition and returns. The Step 6 host loop
-    (:func:`graph.hitl.run_with_hitl`) inspects
-    ``state.pending_hitl``, calls ``ctx.human_query_fn``, folds the
-    response into state, and resumes the graph. Prompt shape is
-    owned by :func:`graph.hitl.build_post_decomposition_payload`.
-
-    Skipped when:
-    - No pending sub-questions (nothing to consult about).
-    - ``ctx.human_query_fn is None`` (no HITL channel bound).
-    - Plan is already narrow (``< 3`` sub-questions). Narrow
-      plans got there via the Step 4 scope hint or natural
-      decomposition; re-asking the analyst whether the scope is
-      narrow is theatre.
-    """
-    if not state.pending or ctx.human_query_fn is None:
-        return {}
-    if len(state.pending) < _HITL_POST_DECOMPOSITION_SKIP_BELOW:
-        return {}
-    from ghost_investigator.graph.hitl import (
-        build_post_decomposition_payload,
-    )
-    payload = build_post_decomposition_payload(state)
-    ctx.notify_fn('hitl_gate_pending', {
-        'gate_name': 'consult_post_decomposition',
-    })
-    return {'pending_hitl': payload}
-
-
-def consult_post_verification(
-    state: GraphState, ctx: RunContext,
-) -> dict:
-    """HITL gate after a failed verification round with unresolved verdicts.
-
-    Builds the ``pending_hitl`` payload describing the verification
-    outcome the analyst is being asked to adjudicate. The Step 6
-    host loop reads it, calls ``ctx.human_query_fn``, folds the
-    parsed response back into state, and resumes. Prompt shape is
-    owned by :func:`graph.hitl.build_post_verification_payload`.
-    """
-    if (
-        not state.verification_rounds
-        or ctx.human_query_fn is None
-    ):
-        return {}
-    from ghost_investigator.graph.hitl import (
-        build_post_verification_payload,
-    )
-    payload = build_post_verification_payload(state)
-    ctx.notify_fn('hitl_gate_pending', {
-        'gate_name': 'consult_post_verification',
-    })
-    return {
-        'pending_hitl': payload,
-        'analyst_consulted_in_verify': True,
-    }
-
-
 def label_iteration_cap(state: GraphState, ctx: RunContext) -> dict:
     """Annotate the assessment when the loop hit the iteration cap.
 

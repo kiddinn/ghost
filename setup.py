@@ -41,7 +41,6 @@ setup(
         'click',
         'requests',
         'luqum>=0.13',
-        'burr>=0.40',
         'plotly>=5.0',
         'markdown>=3.5',
         # Extraction plugins (v4 Phase 9.x). Pure-Python deps; the

@@ -66,6 +66,21 @@ def read(session_dir: Path | None) -> list[str]:
     ][:_MAX_HINTS]
 
 
+def _build_guidance_summary(guidance: list[dict]) -> str:
+    """Compact summary of analyst guidance entries."""
+    lines = []
+    for entry in guidance:
+        response = str(entry.get('response') or '').strip()
+        if not response:
+            continue
+        point = str(entry.get('decision_point') or '').strip()
+        if point:
+            lines.append('At {0:s}: {1:s}'.format(point, response))
+        else:
+            lines.append(response)
+    return '\n'.join(lines)
+
+
 def ingest(state: Any, session_dir: Path | None) -> list[str]:
     """Record hints the state has not seen; return the new ones.
 
@@ -74,9 +89,6 @@ def ingest(state: Any, session_dir: Path | None) -> list[str]:
             ``analyst_guidance`` and ``analyst_guidance_summary``).
         session_dir: The run's session directory.
     """
-    from ghost_investigator.analyst_feedback import (
-        build_guidance_summary,
-    )
     seen = {
         record.get('response') for record in state.analyst_guidance
         if record.get('decision_point') == DECISION_POINT
@@ -91,7 +103,7 @@ def ingest(state: Any, session_dir: Path | None) -> list[str]:
         for hint in new
     ]
     state.analyst_guidance = guidance
-    state.analyst_guidance_summary = build_guidance_summary(guidance)
+    state.analyst_guidance_summary = _build_guidance_summary(guidance)
     logger.info('Read %d analyst hint(s).', len(new))
     return new
 

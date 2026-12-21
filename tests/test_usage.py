@@ -16,17 +16,13 @@
 import types
 
 import pytest
-from burr.core import State
 
 from ghost_investigator import config as inv_config
-from ghost_investigator import loop_driver
 from ghost_investigator import module_factory
 from ghost_investigator import usage
+from ghost_investigator.agentic import planner
 from ghost_investigator.cli import json_payload
-from ghost_investigator.graph import build_burr
 from ghost_investigator.graph.state import GraphState
-from ghost_investigator.sigs.assessment import InvestigationAssessment
-from ghost_investigator.sigs.common_models import CompletionReason
 
 
 _MODEL = 'anthropic/claude-haiku-5-5'
@@ -147,22 +143,22 @@ def test_build_lm_returns_recording_lm():
     assert isinstance(lm, usage.UsageRecordingLM)
 
 
-def test_graph_node_folds_usage_into_state(lm):
+def test_planner_step_folds_usage_into_state(lm):
     def explore_schema(state, ctx):
         del state, ctx
         with usage.module_call('explore'):
             lm.update_history(_entry())
         return {'iteration': 2}
 
-    action = build_burr._wrap_node(explore_schema, None)
-    key = build_burr.GRAPH_STATE_KEY
-    result, new_state = action(
-        State({key: GraphState(question='q', sketch_id=1)}),
+    graph_state, _ = planner._apply_step(
+        GraphState(question='q', sketch_id=1),
+        None,
+        'explore_schema',
+        explore_schema,
     )
-    graph_state = new_state[key]
     assert graph_state.iteration == 2
     assert graph_state.usage.by_node['explore_schema'].calls == 1
-    assert result['_usage']['input_tokens'] == 100
+    assert graph_state.usage.total.input_tokens == 100
 
 
 class TestCheckpoint:
@@ -191,52 +187,6 @@ class TestCheckpoint:
             total=usage.UsageBucket(calls=4),
         )
         assert state.to_investigation_state().usage.total.calls == 4
-
-
-class TestUsageBudget:
-
-    @staticmethod
-    def _config(**caps):
-        return types.SimpleNamespace(
-            investigation=types.SimpleNamespace(**caps),
-        )
-
-    @staticmethod
-    def _state(tokens, cost):
-        state = GraphState(question='q', sketch_id=1)
-        state.usage = usage.InvestigationUsage(
-            total=usage.UsageBucket(
-                calls=1, input_tokens=tokens, cost_usd=cost,
-            ),
-        )
-        return state
-
-    @staticmethod
-    def _assessment():
-        return InvestigationAssessment(
-            is_complete=False, confidence=0.5,
-            missing_aspects=[], conclusion='c',
-        )
-
-    @pytest.mark.parametrize('caps, fires', [
-        ({}, False),
-        ({'max_total_tokens': 0, 'max_cost_usd': 0.0}, False),
-        ({'max_total_tokens': 2000}, False),
-        ({'max_total_tokens': 1000}, True),
-        ({'max_cost_usd': 0.10}, True),
-        ({'max_cost_usd': 0.50}, False),
-    ])
-    def test_caps(self, caps, fires):
-        state = self._state(tokens=1000, cost=0.25)
-        result = loop_driver._maybe_force_usage_budget(
-            state, self._assessment(), self._config(**caps),
-        )
-        assert state.is_complete is fires
-        expected = (
-            CompletionReason.USAGE_BUDGET_EXHAUSTED if fires
-            else CompletionReason.UNSPECIFIED
-        )
-        assert result.completion_reason == expected
 
 
 def test_json_payload_includes_usage():

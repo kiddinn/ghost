@@ -177,7 +177,6 @@ class AgentManager:
         # pylint: disable=import-outside-toplevel
         from ghost_investigator.agents import (
             action_agent,
-            investigator_agent,
             memory_agent,
             query_expert,
             reporter,
@@ -193,7 +192,6 @@ class AgentManager:
         _ = (
             action_agent,
             experts,
-            investigator_agent,
             memory_agent,
             query_expert,
             reporter,
@@ -206,7 +204,6 @@ class AgentManager:
             config,
             [
                 'schema_explorer',
-                'investigator',
                 'query_expert',
                 'reporter',
                 'verifier',

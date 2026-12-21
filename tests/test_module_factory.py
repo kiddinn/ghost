@@ -67,7 +67,7 @@ class TestModuleFactoryCaching:
 
     def test_different_modules_are_distinct(self, factory):
         a = factory.should_ask_human
-        b = factory.correlate_findings
+        b = factory.detect_contradiction
         assert a is not b
 
     def test_cache_populated_on_access(self, factory):
@@ -76,9 +76,8 @@ class TestModuleFactoryCaching:
 
     def test_all_orchestrator_modules_cached(self, factory):
         _ = factory.should_ask_human
-        _ = factory.correlate_findings
         _ = factory.detect_contradiction
-        assert len(factory._cache) == 3
+        assert len(factory._cache) == 2
 
     def test_detect_contradiction_is_cached(self, factory):
         first = factory.detect_contradiction
@@ -91,7 +90,6 @@ class TestModuleFactoryProperties:
     def test_orchestrator_modules_exist(self, factory):
         for name in (
             'should_ask_human',
-            'correlate_findings',
             'detect_contradiction',
         ):
             assert hasattr(factory, name)

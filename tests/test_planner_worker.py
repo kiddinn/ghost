@@ -57,7 +57,6 @@ def _config(*, max_iterations: int = 4, verifier_enabled: bool = True):
         investigation=InvestigationConfig(
             max_iterations=max_iterations,
             worker_max_parallel=4,
-            orchestrator_mode='planner',
         ),
         anti_forensics=AntiForensicsConfig(
             enable_log_cleared=False,

@@ -51,7 +51,6 @@ from ghost_investigator.backends import registry as backend_registry
 # deleted ``agents/orchestrator.py``).
 from ghost_investigator.agents import (  # noqa: F401
     action_agent,
-    investigator_agent,
     memory_agent,
     query_expert,
     quick_answer,
@@ -417,18 +416,10 @@ def _dispatch_investigation(
     resumed_state: object | None = None,
     case_context: object | None = None,
 ) -> InvestigationResult:
-    """Build a ``RunContext`` + initial ``GraphState`` and dispatch.
-
-    Step 6b of ``plans/graph_migration_finish_v1.md`` inlined this
-    body from the deleted ``InvestigatorOrchestrator.run``. Builds
-    every collaborator the graph nodes / iteration adapter need
-    (agents, tools, libraries, DSPy modules, callbacks, a freshly
-    built agentic sub-question runner), constructs the initial state per
-    the resume hierarchy, then calls ``build_graph`` and
-    ``run_with_hitl``.
-    """
-    from ghost_investigator.graph.build import build_graph
-    from ghost_investigator.graph.hitl import run_with_hitl
+    """Build a ``RunContext`` + initial ``GraphState`` and run the planner."""
+    from ghost_investigator.agentic.planner import (
+        run_planner_investigation,
+    )
 
     cache_dir = ts_tools.cache_dir
     if explain and cache_dir:
@@ -484,26 +475,7 @@ def _dispatch_investigation(
         cache_dir=cache_dir,
     )
 
-    if getattr(config.investigation, 'orchestrator_mode', 'graph') == 'planner':
-        from ghost_investigator.agentic.planner import (
-            run_planner_investigation,
-        )
-        return run_planner_investigation(initial_state, ctx)
-
-    db_path = (
-        cache_dir / 'graph_state.db' if cache_dir else None
-    )
-
-    app = build_graph(
-        'burr', ctx, initial_state, db_path=db_path,
-    )
-    result = run_with_hitl(app, ctx)
-    if result is None:
-        raise RuntimeError(
-            'Graph terminated without producing an '
-            'InvestigationResult.',
-        )
-    return result
+    return run_planner_investigation(initial_state, ctx)
 
 
 def _build_initial_graph_state(
@@ -580,7 +552,7 @@ def _build_run_context(
     Step 6b of ``plans/graph_migration_finish_v1.md`` extracted
     this from ``InvestigatorOrchestrator._build_run_context``.
     """
-    investigator = agents['investigator']
+    investigator = agents.get('investigator')
     query_expert = agents['query_expert']
     schema_explorer = agents['schema_explorer']
     reporter = agents['reporter']
@@ -621,7 +593,6 @@ def _build_run_context(
     # pylint: disable-next=protected-access
     ctx.tag_cited_evidence = bool(ts_tools.save_artifacts)
     ctx.template_library = template_library
-    ctx.correlate_module = module_factory.correlate_findings
     ctx.detect_contradiction_module = (
         module_factory.detect_contradiction
     )

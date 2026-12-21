@@ -530,15 +530,6 @@ def build_orchestrator(
         orch._audit_logger(step, agent, inputs, outputs)
     orch._audit = _audit
 
-    def _should_skip_sub_question(sub_q, state, idx):
-        from ghost_investigator.loop_driver import (
-            should_skip_sub_question,
-        )
-        return should_skip_sub_question(
-            sub_q, state, idx, orch._config,
-        )
-    orch._should_skip_sub_question = _should_skip_sub_question
-
     def _detect_contradictions(state, idx):
         from ghost_investigator.contradiction import (
             detect_contradictions,
@@ -550,18 +541,6 @@ def build_orchestrator(
             audit_logger=orch._audit,
         )
     orch._detect_contradictions = _detect_contradictions
-
-    def _maybe_summarise_iteration(state):
-        from ghost_investigator.graph.iteration import (
-            maybe_summarise_iteration,
-        )
-        maybe_summarise_iteration(
-            state,
-            investigator=orch._investigator,
-            config=orch._config,
-            audit_logger=orch._audit,
-        )
-    orch._maybe_summarise_iteration = _maybe_summarise_iteration
 
     def _blocking_anomalies(state):
         from ghost_investigator.contradiction import (

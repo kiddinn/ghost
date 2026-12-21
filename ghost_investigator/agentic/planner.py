@@ -38,7 +38,6 @@ from ghost_investigator import usage
 from ghost_investigator.agentic import worker as worker_mod
 from ghost_investigator.backends import base
 from ghost_investigator.config import build_lm
-from ghost_investigator.graph import edges
 from ghost_investigator.graph import nodes
 from ghost_investigator.hypothesis_tracker import (
     aggregate_outcome,
@@ -535,7 +534,7 @@ def run_planner_investigation(
         state, _ = _apply_step(
             state, ctx, 'verify_findings', nodes.verify_findings,
         )
-        while edges.should_remediate_flagged(
+        while _should_remediate_flagged(
             state, max_remediation_rounds=max_rounds,
         ):
             state, _ = _apply_step(
@@ -553,7 +552,7 @@ def run_planner_investigation(
     state, _ = _apply_step(state, ctx, 'compile_report', nodes.compile_report)
 
     # Mandatory exit gate 3: Grounded-only memory learning.
-    if edges.should_record_learning(
+    if _should_record_learning(
         state,
         learn_enabled=ctx.learn_enabled,
         has_memory_agent=ctx.memory_agent is not None,
@@ -572,3 +571,23 @@ def run_planner_investigation(
             'Planner orchestrator terminated without an InvestigationResult.',
         )
     return result
+
+
+def _should_remediate_flagged(
+    state: 'GraphState', *, max_remediation_rounds: int,
+) -> bool:
+    if not state.verification_rounds:
+        return False
+    last = state.verification_rounds[-1]
+    return not last.passed and last.round_number < max_remediation_rounds
+
+
+def _should_record_learning(
+    state: 'GraphState', *, learn_enabled: bool, has_memory_agent: bool,
+) -> bool:
+    return (
+        learn_enabled
+        and has_memory_agent
+        and bool(state.findings)
+        and state.schema is not None
+    )

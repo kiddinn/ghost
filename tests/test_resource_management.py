@@ -278,30 +278,4 @@ class TestLinuxExpertResourceManagement:
         assert agent._conn is None
 
 
-class TestExceptionNarrowing:
 
-    def test_should_ask_human_catches_value_error(self):
-        from ghost_investigator.analyst_feedback import (
-            should_ask_human,
-        )
-        module = mock.MagicMock(
-            side_effect=ValueError('bad input'),
-        )
-        result = should_ask_human(
-            'test', 'situation',
-            lambda q, o: '', module, _config(),
-        )
-        assert result == (False, '', [])
-
-    def test_should_ask_human_propagates_keyboard(self):
-        from ghost_investigator.analyst_feedback import (
-            should_ask_human,
-        )
-        module = mock.MagicMock(
-            side_effect=KeyboardInterrupt,
-        )
-        with pytest.raises(KeyboardInterrupt):
-            should_ask_human(
-                'test', 'situation',
-                lambda q, o: '', module, _config(),
-            )
