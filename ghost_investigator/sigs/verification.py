@@ -34,7 +34,11 @@ of how many refs a finding actually carries.
 
 import enum
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 
@@ -190,7 +194,7 @@ class BatchVerdict(pydantic.BaseModel):
     )
 
 
-class VerifyFindings(dspy.Signature):
+class VerifyFindings(PromptSpec):
     """Decide whether each finding's claims are grounded in evidence.
 
     You receive the structured fields of every finding in this
@@ -229,7 +233,7 @@ class VerifyFindings(dspy.Signature):
       items, because the artefact extraction is the evidence.
     """
 
-    findings: str = dspy.InputField(
+    findings: str = InputField(
         desc=(
             'One block per finding, headed "## Finding <n>", with '
             'its sub-question, status, confidence and explanation, '
@@ -239,6 +243,6 @@ class VerifyFindings(dspy.Signature):
             'queries, data-gap notes and evidence summary.'
         ),
     )
-    verdicts: list[BatchVerdict] = dspy.OutputField(
+    verdicts: list[BatchVerdict] = OutputField(
         desc='Exactly one entry per finding, keyed by its number.',
     )

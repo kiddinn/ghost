@@ -337,9 +337,6 @@ class CachedModule:
 
 
 def _default_lm_provider() -> object:
-    """Return the active ``dspy.settings.lm``, or ``None``."""
-    try:
-        import dspy
-        return dspy.settings.lm
-    except Exception:
-        return None
+    """Return the active ``LLMClient`` from ``llm_runtime``, or ``None``."""
+    from ghost_investigator import llm_runtime
+    return llm_runtime.get_active_lm()

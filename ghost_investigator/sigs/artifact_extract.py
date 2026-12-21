@@ -40,10 +40,14 @@ honesty rules. Reasoning here would burn tokens without changing
 the answer.
 """
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 
 
-class ExtractFromArtefact(dspy.Signature):
+class ExtractFromArtefact(PromptSpec):
     """Decide whether and how to extract one answer line from an artefact.
 
     Two pieces of evidence flow downstream from this artefact:
@@ -109,14 +113,14 @@ class ExtractFromArtefact(dspy.Signature):
         explain in ``rationale``.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The narrow forensic sub-question this artefact was '
             'gathered to answer. The extraction must target the '
             'SPECIFIC field the question asks about, not the value.'
         ),
     )
-    artifact_summary: str = dspy.InputField(
+    artifact_summary: str = InputField(
         desc=(
             'THE downstream-visible text -- the one-paragraph '
             '``SummariseArtifact`` synopsis attached to this '
@@ -128,7 +132,7 @@ class ExtractFromArtefact(dspy.Signature):
             'the literal answer, set ``should_extract=True``.'
         ),
     )
-    artifact_excerpt: str = dspy.InputField(
+    artifact_excerpt: str = InputField(
         desc=(
             'Raw head-of-file bytes shown to you only, to help '
             'author a sound pattern. It is not visible '
@@ -139,7 +143,7 @@ class ExtractFromArtefact(dspy.Signature):
             'actually match.'
         ),
     )
-    available_workers: str = dspy.InputField(
+    available_workers: str = InputField(
         desc=(
             'Newline-separated list of registered extraction '
             'workers, one per line in the format '
@@ -149,7 +153,7 @@ class ExtractFromArtefact(dspy.Signature):
             'describes.'
         ),
     )
-    domain_hints: str = dspy.InputField(
+    domain_hints: str = InputField(
         desc=(
             'Optional artefact-type-specific hints. Empty when no '
             'profile matched. When non-empty, these lines carry '
@@ -159,7 +163,7 @@ class ExtractFromArtefact(dspy.Signature):
             'pick the right pattern.'
         ),
     )
-    previous_attempt: str = dspy.InputField(
+    previous_attempt: str = InputField(
         desc=(
             'Empty string on the first extraction call. On retry, '
             'a one-line summary of the previous attempt that '
@@ -170,7 +174,7 @@ class ExtractFromArtefact(dspy.Signature):
         ),
     )
 
-    should_extract: bool = dspy.OutputField(
+    should_extract: bool = OutputField(
         desc=(
             'True when a targeted follow-up extraction will '
             'surface an answer line that the summary alone does '
@@ -179,14 +183,14 @@ class ExtractFromArtefact(dspy.Signature):
             'a literal field lookup.'
         ),
     )
-    worker_name: str = dspy.OutputField(
+    worker_name: str = OutputField(
         desc=(
             'The extraction worker to run: one of the '
             'names listed in ``available_workers``. Empty string '
             'when ``should_extract`` is False.'
         ),
     )
-    pattern: str = dspy.OutputField(
+    pattern: str = OutputField(
         desc=(
             'Worker-specific pattern. The expected syntax is '
             'shown in the chosen worker''s ``pattern:`` line in '
@@ -195,14 +199,14 @@ class ExtractFromArtefact(dspy.Signature):
             'Empty string when ``should_extract`` is False.'
         ),
     )
-    case_insensitive: bool = dspy.OutputField(
+    case_insensitive: bool = OutputField(
         desc=(
             'Honoured by workers that support case-insensitive '
             'matching (grep, strings). Other workers (json, xml) '
             'ignore this flag. Defaults to False.'
         ),
     )
-    rationale: str = dspy.OutputField(
+    rationale: str = OutputField(
         desc=(
             'One sentence explaining the decision -- either why '
             'the chosen pattern will surface the answer, or why '

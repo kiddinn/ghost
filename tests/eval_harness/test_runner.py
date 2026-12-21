@@ -204,7 +204,7 @@ def test_usage_fields_prefer_investigation_accounting():
     assert fields['usage_window']['calls'] == 3
     assert fields['usage_unattributed_calls'] == 1
     crashed = runner._usage_fields(None, window, truncated=False)
-    assert crashed['usage_source'] == 'dspy_history'
+    assert crashed['usage_source'] == 'llm_history'
     assert crashed['usage']['calls'] == 3
 
 

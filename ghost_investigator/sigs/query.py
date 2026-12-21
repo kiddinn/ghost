@@ -20,7 +20,11 @@ query specification produced by the Query Expert), plus their
 referenced Pydantic models.
 """
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 from ghost_investigator import backends
@@ -289,7 +293,7 @@ def repair_structure(query_spec: QuerySpec) -> QuerySpec:
     return query_spec
 
 
-class ExploreSchema(dspy.Signature):
+class ExploreSchema(PromptSpec):
     """Analyse sketch field statistics into a data summary.
 
     Produce a concise data summary explaining what
@@ -297,16 +301,16 @@ class ExploreSchema(dspy.Signature):
     relate to the investigation question.
     """
 
-    field_statistics: str = dspy.InputField(
+    field_statistics: str = InputField(
         desc=(
             'JSON string: field names, types, '
             'cardinalities, and sample values'
         )
     )
-    investigation_question: str = dspy.InputField(
+    investigation_question: str = InputField(
         desc='The forensic question to investigate'
     )
-    schema_summary: SchemaSummary = dspy.OutputField()
+    schema_summary: SchemaSummary = OutputField()
 
 
 class CaseKnowledgeConsultResult(pydantic.BaseModel):
@@ -334,7 +338,7 @@ class CaseKnowledgeConsultResult(pydantic.BaseModel):
     )
 
 
-class ConsultCaseKnowledge(dspy.Signature):
+class ConsultCaseKnowledge(PromptSpec):
     """Select case-specific facts relevant to a sub-question.
 
     Given the stored facts from this investigation and a
@@ -348,24 +352,24 @@ class ConsultCaseKnowledge(dspy.Signature):
     relevant to this particular sub-question.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The specific forensic sub-question about '
             'to be investigated'
         )
     )
-    stored_facts: str = dspy.InputField(
+    stored_facts: str = InputField(
         desc=(
             'All case-specific facts currently known '
             'from this investigation, grouped by type'
         )
     )
     consult_result: CaseKnowledgeConsultResult = (
-        dspy.OutputField()
+        OutputField()
     )
 
 
-class CraftQuery(dspy.Signature):
+class CraftQuery(PromptSpec):
     """Craft a search or aggregation for a forensic sub-question.
 
     Write query_string in the language query_reference
@@ -409,25 +413,25 @@ class CraftQuery(dspy.Signature):
     locations, and data sources for the detected OS.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The specific forensic question this query '
             'must answer'
         )
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Available fields, their types, and sample '
             'values'
         )
     )
-    available_fields: str = dspy.InputField(
+    available_fields: str = InputField(
         desc=(
             'JSON list of available field names with '
             'their types'
         )
     )
-    platform_context: str = dspy.InputField(
+    platform_context: str = InputField(
         desc=(
             'OS-specific forensic guidance: relevant '
             'data types, event IDs, '
@@ -435,7 +439,7 @@ class CraftQuery(dspy.Signature):
             'string if platform is unknown.'
         )
     )
-    memory_hints: str = dspy.InputField(
+    memory_hints: str = InputField(
         desc=(
             'Relevant forensic artifacts from '
             'investigation memory: artifact '
@@ -445,7 +449,7 @@ class CraftQuery(dspy.Signature):
             'string if no hints available.'
         )
     )
-    sketch_context: str = dspy.InputField(
+    sketch_context: str = InputField(
         desc=(
             'Case-specific facts already discovered in '
             'this investigation: '
@@ -459,7 +463,7 @@ class CraftQuery(dspy.Signature):
             'context is available yet.'
         )
     )
-    suggested_query_type: str = dspy.InputField(
+    suggested_query_type: str = InputField(
         desc=(
             'Hint from the investigator agent about the '
             'best query approach: '
@@ -471,7 +475,7 @@ class CraftQuery(dspy.Signature):
             'requires a different approach.'
         )
     )
-    analyst_guidance: str = dspy.InputField(
+    analyst_guidance: str = InputField(
         desc=(
             'Plain-text summary of any directives the '
             'analyst gave during prior HITL prompts. '
@@ -483,7 +487,7 @@ class CraftQuery(dspy.Signature):
             'received.'
         )
     )
-    query_reference: str = dspy.InputField(
+    query_reference: str = InputField(
         desc=(
             'The sketch query language: syntax, traps '
             'that silently match the wrong events, '
@@ -491,7 +495,7 @@ class CraftQuery(dspy.Signature):
             'it exactly.'
         )
     )
-    query_templates: str = dspy.InputField(
+    query_templates: str = InputField(
         desc=(
             'Proven forensic query templates that match '
             'this sub-question. You may copy or adapt '
@@ -501,4 +505,4 @@ class CraftQuery(dspy.Signature):
             'when no templates match.'
         )
     )
-    query_spec: QuerySpec = dspy.OutputField()
+    query_spec: QuerySpec = OutputField()

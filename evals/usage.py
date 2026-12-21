@@ -24,7 +24,7 @@ import collections
 import dataclasses
 from typing import Any
 
-from dspy.clients import base_lm
+from ghost_investigator import llm_runtime
 
 
 @dataclasses.dataclass
@@ -76,13 +76,13 @@ class UsageWindow:
     def start(self) -> None:
         """Mark the beginning of the window."""
         self._first = (
-            base_lm.GLOBAL_HISTORY[-1].get('uuid')
-            if base_lm.GLOBAL_HISTORY else None
+            llm_runtime.GLOBAL_HISTORY[-1].get('uuid')
+            if llm_runtime.GLOBAL_HISTORY else None
         )
 
     def entries(self) -> list[dict]:
         """Return history entries recorded since ``start``."""
-        history = base_lm.GLOBAL_HISTORY
+        history = llm_runtime.GLOBAL_HISTORY
         if self._first is None:
             return list(history)
         for index in range(len(history) - 1, -1, -1):

@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-import dspy
+from ghost_investigator import llm_runtime
 
 from ghost_investigator.config import get_agent_lm
 from ghost_investigator.sigs.assessment import (
@@ -265,7 +265,7 @@ def _evaluate_open_hypothesis(
     )
     try:
         lm = get_agent_lm(config, 'investigator')
-        with dspy.context(lm=lm):
+        with llm_runtime.use_lm(lm):
             result = evaluate_module(
                 hypothesis=hypothesis.statement,
                 finding_status=finding.status.value,

@@ -171,17 +171,9 @@ def test_openrelik_excerpt_marked():
 
 def test_factory_adds_clause_to_every_predictor():
     factory = module_factory.ModuleFactory(config=None)
-    inner = factory.craft_query.inner
-    predictors = [p for _, p in inner.named_predictors()]
-    assert len(predictors) == 2
-    for predictor in predictors:
-        assert predictor.signature.instructions.count(
-            untrusted.CLAUSE,
-        ) == 1
-    module_factory.add_untrusted_clause(inner)
-    assert predictors[0].signature.instructions.count(
-        untrusted.CLAUSE,
-    ) == 1
+    for name in ('craft_query', 'classify_request', 'verify_findings'):
+        caller = getattr(factory, name)
+        assert caller.instructions.count(untrusted.CLAUSE) == 1
 
 
 class TestActionPolicy:

@@ -16,9 +16,9 @@
 from unittest import mock
 
 import pytest
-from dspy.utils import exceptions as lm_errors
 
 from ghost_investigator import config as inv_config
+from ghost_investigator import llm_runtime as lm_errors
 from ghost_investigator import model_fallback
 from ghost_investigator import usage
 

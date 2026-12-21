@@ -29,17 +29,14 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-import dspy
-from dspy.lm15 import CacheConfig
-
 from ghost_investigator import entity_extraction
 from ghost_investigator import evidence
+from ghost_investigator import llm_runtime
 from ghost_investigator import untrusted
 from ghost_investigator import usage
 from ghost_investigator.agentic import toolbox
 from ghost_investigator.anti_forensics import apply_tampering_gate
 from ghost_investigator.config import build_lm
-from ghost_investigator.module_factory import add_untrusted_clause
 from ghost_investigator.sigs.common_models import (
     DataGapReason,
     EvidenceBasis,
@@ -73,7 +70,7 @@ _BASIS_RANK = {
 }
 
 
-class InvestigateSubQuestion(dspy.Signature):
+class InvestigateSubQuestion(llm_runtime.PromptSpec):
     """Answer one sub-question of a forensic investigation with tools.
 
     Work like an analyst: search, read what came back, refine. Rules:
@@ -96,26 +93,26 @@ class InvestigateSubQuestion(dspy.Signature):
     - Check prior_queries before searching, to reuse what other
       workers found or ruled out.
     - Stay on this sub-question; use note_lead for other leads.
-    - When done, call submit with a one-line summary.
+    - When done, reply with a concise one-line summary.
     """
 
-    dialect_reference: str = dspy.InputField(
+    dialect_reference: str = llm_runtime.InputField(
         desc='How to write queries for this datastore.')
-    sketch_schema: str = dspy.InputField(
+    sketch_schema: str = llm_runtime.InputField(
         desc='Fields, data types and time range of the sketch.')
-    investigation_question: str = dspy.InputField()
-    sub_question: str = dspy.InputField()
-    hypothesis: str = dspy.InputField(
+    investigation_question: str = llm_runtime.InputField()
+    sub_question: str = llm_runtime.InputField()
+    hypothesis: str = llm_runtime.InputField(
         desc='What this sub-question tests.')
-    known_findings: str = dspy.InputField(
+    known_findings: str = llm_runtime.InputField(
         desc='Earlier findings by id; cite ids in derived_from.')
-    case_context: str = dspy.InputField(
+    case_context: str = llm_runtime.InputField(
         desc='Analyst tasking and time anchors, if any.')
-    summary: str = dspy.OutputField(
+    summary: str = llm_runtime.OutputField(
         desc='One line: what you found.')
 
 
-class SettleSubQuestion(dspy.Signature):
+class SettleSubQuestion(llm_runtime.PromptSpec):
     """Settle a sub-question whose worker stopped before recording.
 
     The worker ran out of budget (or failed) before it recorded a
@@ -125,36 +122,36 @@ class SettleSubQuestion(dspy.Signature):
     "not_tested" when the events do not bear on the sub-question.
     """
 
-    sub_question: str = dspy.InputField()
-    hypothesis: str = dspy.InputField()
-    events: str = dspy.InputField(
+    sub_question: str = llm_runtime.InputField()
+    hypothesis: str = llm_runtime.InputField()
+    events: str = llm_runtime.InputField(
         desc='Events the worker retrieved, one quoted field each.')
-    queries: str = dspy.InputField(
+    queries: str = llm_runtime.InputField(
         desc='Queries the worker ran, with hit counts, and the '
              'coverage it checked.')
-    worker_note: str = dspy.InputField(
+    worker_note: str = llm_runtime.InputField(
         desc='The worker\'s last summary, if any.')
-    status: str = dspy.OutputField(
+    status: str = llm_runtime.OutputField(
         desc='answered, partial, negative, unanswered or '
              'insufficient_data.')
-    basis: str = dspy.OutputField(
+    basis: str = llm_runtime.OutputField(
         desc='observed, inferred, absent_in_covered_source or '
              'not_tested.')
-    summary: str = dspy.OutputField(desc='What was established.')
-    stance: str = dspy.OutputField(
+    summary: str = llm_runtime.OutputField(desc='What was established.')
+    stance: str = llm_runtime.OutputField(
         desc='supports, refutes or unclear: how the events bear on '
              'the hypothesis as worded.')
-    cited_events: list[str] = dspy.OutputField(
+    cited_events: list[str] = llm_runtime.OutputField(
         desc='collection/id refs of the events the summary rests on.')
-    absent_data_types: list[str] = dspy.OutputField(
+    absent_data_types: list[str] = llm_runtime.OutputField(
         desc='For an absence: the data types that would have recorded '
              'the event. Empty otherwise.')
 
 
-def _worker_lm(config: 'InvestigatorConfig') -> dspy.LM:
-    """The worker's LM, caching the growing ReAct history.
+def _worker_lm(config: 'InvestigatorConfig') -> llm_runtime.LLMClient:
+    """The worker's LM, caching the growing conversation history.
 
-    Each ReAct turn re-sends the previous turn's prompt plus one
+    Each tool-calling turn re-sends the previous turn's prompt plus one
     exchange, so a breakpoint at the end of the history makes the
     next turn a cache read. Providers without breakpoints fall back
     to their automatic tier.
@@ -164,7 +161,7 @@ def _worker_lm(config: 'InvestigatorConfig') -> dspy.LM:
         models.get(WORKER_AGENT) or models.get('query_expert')
         or config.default_model,
     )
-    return lm.copy(prompt_cache=CacheConfig(prefix='history'))
+    return lm.copy(prompt_cache=True)
 
 
 def known_findings_text(
@@ -279,7 +276,7 @@ class AgenticSubQuestionRunner:
         audit_logger: Callable | None = None,
         notify_fn: Callable | None = None,
         fields_builder: Callable | None = None,
-        lm: dspy.LM | None = None,
+        lm: llm_runtime.LLMClient | None = None,
         react_factory: Callable | None = None,
     ):
         self._backend = backend
@@ -294,25 +291,32 @@ class AgenticSubQuestionRunner:
         self._run_log: list[dict] = []
         self._run_log_lock = threading.Lock()
         self._react_factory = react_factory or self._default_react
-        self._adapter = dspy.ChatAdapter(use_native_function_calling=True)
 
     @property
     def backend(self) -> 'SearchBackend':
         """The run's search backend."""
         return self._backend
 
-    def _default_react(self, tools: list[dspy.Tool]) -> dspy.Module:
-        return add_untrusted_clause(dspy.ReAct(
-            InvestigateSubQuestion, tools=tools,
-            max_iters=self._config.investigation.worker_max_turns,
-        ))
+    def _default_react(self, tools: list[Callable]) -> Callable:
+        max_turns = self._config.investigation.worker_max_turns
+
+        def _run(**inputs: Any) -> llm_runtime.ToolLoopResult:
+            return llm_runtime.run_tool_loop(
+                instructions=InvestigateSubQuestion.instructions,
+                inputs=inputs,
+                tools=tools,
+                max_turns=max_turns,
+                parallel_tool_calls=True,
+            )
+
+        return _run
 
     def _settle(
         self,
         box: toolbox.WorkerToolbox,
         sub_q: 'SubQuestion',
         summary: str,
-        lm: dspy.LM,
+        lm: llm_runtime.LLMClient,
     ) -> bool:
         """Run the settlement turn when the worker recorded nothing.
 
@@ -340,9 +344,11 @@ class AgenticSubQuestionRunner:
             for d, cov in box.coverage_seen.items()
         )
         queries = '\n'.join(p for p in (queries, coverage) if p)
-        settle = add_untrusted_clause(dspy.Predict(SettleSubQuestion))
+        settle = llm_runtime.StructuredCaller(
+            SettleSubQuestion, name='SettleSubQuestion',
+        )
         try:
-            with dspy.context(lm=lm.copy(max_tokens=_SETTLE_MAX_TOKENS)):
+            with llm_runtime.use_lm(lm.copy(max_tokens=_SETTLE_MAX_TOKENS)):
                 result = settle(
                     sub_question=sub_q.question,
                     hypothesis=sub_q.hypothesis,
@@ -426,7 +432,7 @@ class AgenticSubQuestionRunner:
         lm = self._lm or _worker_lm(self._config)
         with usage.module_call('sub_question_worker'):
             try:
-                with dspy.context(lm=lm, adapter=self._adapter):
+                with llm_runtime.use_lm(lm):
                     prediction = worker(**inputs)
                 summary = str(getattr(prediction, 'summary', '') or '')
                 termination = str(getattr(

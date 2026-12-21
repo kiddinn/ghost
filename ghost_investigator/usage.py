@@ -34,10 +34,10 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-import dspy
 import pydantic
 
 from ghost_investigator import llm_calls
+from ghost_investigator import llm_runtime
 
 
 class UsageBucket(pydantic.BaseModel):
@@ -199,8 +199,8 @@ _CALL_STARTED: contextvars.ContextVar[float | None] = (
 )
 
 
-class UsageRecordingLM(dspy.LM):
-    """``dspy.LM`` that reports each call to the open usage scope.
+class UsageRecordingLM(llm_runtime.LLMClient):
+    """``LLMClient`` that reports each call to the open usage scope.
 
     Also feeds ``llm_calls`` when a call recording is open.
     """
@@ -209,13 +209,6 @@ class UsageRecordingLM(dspy.LM):
         token = _CALL_STARTED.set(time.monotonic())
         try:
             return super().__call__(*args, **kwargs)
-        finally:
-            _CALL_STARTED.reset(token)
-
-    async def acall(self, *args: Any, **kwargs: Any) -> Any:
-        token = _CALL_STARTED.set(time.monotonic())
-        try:
-            return await super().acall(*args, **kwargs)
         finally:
             _CALL_STARTED.reset(token)
 

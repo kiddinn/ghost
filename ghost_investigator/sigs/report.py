@@ -13,7 +13,11 @@
 # permissions and limitations under the License.
 """Report domain — final report assembly and grounded claims."""
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 from ghost_investigator.sigs.common_models import (
@@ -146,7 +150,7 @@ class InvestigationReport(pydantic.BaseModel):
     )
 
 
-class CompileReport(dspy.Signature):
+class CompileReport(PromptSpec):
     """Compile forensic findings into the narrative metadata for the report.
 
     Per-sub-question hypothesis refactor (Step 7): the report
@@ -238,13 +242,13 @@ class CompileReport(dspy.Signature):
       verified upstream; quote it.
     """
 
-    original_question: str = dspy.InputField(
+    original_question: str = InputField(
         desc=(
             'The original forensic investigation '
             'question'
         )
     )
-    findings: str = dspy.InputField(
+    findings: str = InputField(
         desc=(
             'JSON list of compact SubQuestionFinding '
             'records (sub_question, status, confidence, '
@@ -253,7 +257,7 @@ class CompileReport(dspy.Signature):
             'the executive summary and recommendations.'
         )
     )
-    hypotheses_summary: str = dspy.InputField(
+    hypotheses_summary: str = InputField(
         desc=(
             'JSON list of per-sub-question hypotheses with '
             '``statement``, ``outcome`` (proved / disproved '
@@ -263,7 +267,7 @@ class CompileReport(dspy.Signature):
             'when no hypotheses are tracked.'
         )
     )
-    overall_confidence: float = dspy.InputField(
+    overall_confidence: float = InputField(
         desc=(
             'Mean confidence (0.0-1.0) of the sub-question '
             'hypotheses on the majority side. It measures how '
@@ -272,13 +276,13 @@ class CompileReport(dspy.Signature):
             'the answer.'
         )
     )
-    conclusion: str = dspy.InputField(
+    conclusion: str = InputField(
         desc=(
             'Overall conclusion from the final '
             'assessment'
         )
     )
-    correlation_narrative: str = dspy.InputField(
+    correlation_narrative: str = InputField(
         desc=(
             'Cross-finding correlation analysis: '
             'attack timeline and relationships '
@@ -286,11 +290,11 @@ class CompileReport(dspy.Signature):
             'no correlations were identified.'
         )
     )
-    logging_gaps: str = dspy.InputField(
+    logging_gaps: str = InputField(
         desc=(
             'Detected log clears and logging interruptions, one '
             'per line: kind, host, window, detail. Empty when '
             'none were detected.'
         )
     )
-    report: InvestigationReport = dspy.OutputField()
+    report: InvestigationReport = OutputField()

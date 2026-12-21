@@ -23,7 +23,11 @@ the contradiction arbitration path (``Contradiction``,
 
 import enum
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 from ghost_investigator.sigs.common_models import (
@@ -239,7 +243,7 @@ class Hypothesis(pydantic.BaseModel):
     )
 
 
-class EvaluateHypothesis(dspy.Signature):
+class EvaluateHypothesis(PromptSpec):
     """Resolve an ambiguous mid-confidence finding to a hypothesis outcome.
 
     The deterministic mapping in
@@ -279,65 +283,65 @@ class EvaluateHypothesis(dspy.Signature):
       evidence resolves the hypothesis the way it does.
     """
 
-    hypothesis: str = dspy.InputField(
+    hypothesis: str = InputField(
         desc=(
             'The hypothesis statement to evaluate, as written '
             'by the decomposer.'
         )
     )
-    finding_status: str = dspy.InputField(
+    finding_status: str = InputField(
         desc=(
             'The finding\'s status (answered / partial / '
             'negative / unanswered / insufficient_data).'
         )
     )
-    finding_confidence: float = dspy.InputField(
+    finding_confidence: float = InputField(
         desc=(
             'The finding\'s deterministic confidence score '
             '(0.0-1.0).'
         )
     )
-    evidence_summary: str = dspy.InputField(
+    evidence_summary: str = InputField(
         desc=(
             'Concise summary of evidence found by the '
             'sub-question. May indicate confirmation, '
             'contradiction, or ambiguity.'
         )
     )
-    confidence_explanation: str = dspy.InputField(
+    confidence_explanation: str = InputField(
         desc=(
             'Brief rationale for the finding\'s confidence '
             'score. Explains what is present vs missing.'
         )
     )
-    data_gap_notes: str = dspy.InputField(
+    data_gap_notes: str = InputField(
         desc=(
             'Notes on which required data types / fields are '
             'present vs missing in the sketch. Empty when no '
             'gap was detected.'
         )
     )
-    attempted_queries: str = dspy.InputField(
+    attempted_queries: str = InputField(
         desc=(
             'Newline-joined descriptions of every query the '
             'runner attempted for this sub-question.'
         )
     )
-    outcome: HypothesisOutcome = dspy.OutputField(
+    outcome: HypothesisOutcome = OutputField(
         desc=(
             'Resolved outcome. Must be ``proved``, '
             '``disproved``, or ``inconclusive`` -- never '
             '``open``.'
         )
     )
-    confidence: float = dspy.OutputField(
+    confidence: float = OutputField(
         desc=(
             'Confidence in the resolved outcome (0.0-1.0). '
             'Stay close to ``finding_confidence`` unless the '
             'rationale justifies adjusting.'
         )
     )
-    rationale: str = dspy.OutputField(
+    rationale: str = OutputField(
         desc=(
             'One-sentence rationale, no more than 200 '
             'characters, grounded in the finding\'s evidence '
@@ -398,7 +402,7 @@ class IterationSummary(pydantic.BaseModel):
     )
 
 
-class SummariseIterations(dspy.Signature):
+class SummariseIterations(PromptSpec):
     """Compress past-iteration findings into a snapshot.
 
     Group the supplied findings into four buckets:
@@ -419,22 +423,22 @@ class SummariseIterations(dspy.Signature):
     findings.
     """
 
-    original_question: str = dspy.InputField(
+    original_question: str = InputField(
         desc='The original forensic investigation question'
     )
-    findings: str = dspy.InputField(
+    findings: str = InputField(
         desc='JSON list of SubQuestionFinding objects to summarise'
     )
-    iteration: int = dspy.InputField(
+    iteration: int = InputField(
         desc=(
             'Iteration boundary at which the snapshot is '
             'being taken'
         )
     )
-    summary: IterationSummary = dspy.OutputField()
+    summary: IterationSummary = OutputField()
 
 
-class AssessInvestigation(dspy.Signature):
+class AssessInvestigation(PromptSpec):
     """Assess whether a forensic investigation is complete.
 
     Determine whether the investigation has sufficiently
@@ -475,19 +479,19 @@ class AssessInvestigation(dspy.Signature):
       missing_aspect describing the data gap.
     """
 
-    original_question: str = dspy.InputField(
+    original_question: str = InputField(
         desc=(
             'The original forensic investigation '
             'question'
         )
     )
-    findings: str = dspy.InputField(
+    findings: str = InputField(
         desc=(
             'JSON list of ALL SubQuestionFinding '
             'objects from every iteration so far'
         )
     )
-    current_iteration_start: int = dspy.InputField(
+    current_iteration_start: int = InputField(
         desc=(
             'Index into the findings list where the '
             'current iteration begins. Findings '
@@ -495,7 +499,7 @@ class AssessInvestigation(dspy.Signature):
             'iterations.'
         )
     )
-    analyst_guidance: str = dspy.InputField(
+    analyst_guidance: str = InputField(
         desc=(
             'Plain-text summary of any directives the '
             'analyst gave during prior HITL prompts. '
@@ -507,7 +511,7 @@ class AssessInvestigation(dspy.Signature):
             'received.'
         )
     )
-    prior_iteration_summaries: str = dspy.InputField(
+    prior_iteration_summaries: str = InputField(
         default='',
         desc=(
             'Optional JSON list of IterationSummary '
@@ -516,7 +520,7 @@ class AssessInvestigation(dspy.Signature):
             'Empty string when no snapshots exist.'
         ),
     )
-    hypothesis_outcomes_summary: str = dspy.InputField(
+    hypothesis_outcomes_summary: str = InputField(
         default='',
         desc=(
             'JSON list of per-sub-question hypotheses with '
@@ -531,11 +535,11 @@ class AssessInvestigation(dspy.Signature):
         ),
     )
     assessment: InvestigationAssessment = (
-        dspy.OutputField()
+        OutputField()
     )
 
 
-class DetectContradiction(dspy.Signature):
+class DetectContradiction(PromptSpec):
     """Classify a candidate contradiction pair.
 
     A deterministic scanner has flagged two findings as possibly
@@ -560,19 +564,19 @@ class DetectContradiction(dspy.Signature):
     so false positives cost iterations.
     """
 
-    finding_a_compact: str = dspy.InputField(
+    finding_a_compact: str = InputField(
         desc=(
             'Compacted representation of the earlier '
             'finding (from compact_finding_for_llm).'
         ),
     )
-    finding_b_compact: str = dspy.InputField(
+    finding_b_compact: str = InputField(
         desc=(
             'Compacted representation of the later '
             'finding.'
         ),
     )
-    detector: str = dspy.InputField(
+    detector: str = InputField(
         desc=(
             'Which deterministic check flagged the pair: '
             'entity_state_disjoint, event_count_conflict, '
@@ -580,20 +584,20 @@ class DetectContradiction(dspy.Signature):
             'forwarded for arbitration.'
         ),
     )
-    entity_key: str = dspy.InputField(
+    entity_key: str = InputField(
         desc=(
             'Entity both findings reference as '
             '"type=canonical" when the detector is '
             'entity-scoped, empty string otherwise.'
         ),
     )
-    category: str = dspy.OutputField(
+    category: str = OutputField(
         desc=(
             'One of: genuine_anomaly, '
             'likely_stale_or_skew, not_a_contradiction.'
         ),
     )
-    explanation: str = dspy.OutputField(
+    explanation: str = OutputField(
         desc=(
             'One-sentence rationale, no more than 200 '
             'characters. Must be grounded in the two '

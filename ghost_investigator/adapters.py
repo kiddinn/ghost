@@ -11,32 +11,22 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
 # implied. See the License for the specific language governing
 # permissions and limitations under the License.
-"""DSPy adapter that uses provider structured outputs portably.
-
-Current models fill typed output fields reliably when the provider
-enforces the schema (native structured outputs), and unreliably when
-they free-write text that DSPy parses afterwards (a reasoning model
-without a CoT field puts its explanation into a ``bool`` field).
+"""Portable JSON-schema sanitization and bound-violation repair.
 
 Providers accept different JSON-schema subsets: Anthropic rejects
-numeric and length bounds. The adapter removes those keywords from
-the schema sent on the wire and restates them in the field
-description. Because the API no longer enforces them, a response
-that breaks a bound (``priority: 6`` where the maximum is 5) is
-repaired on parse: numbers are clamped and over-long strings/lists
-truncated. Any other validation error still fails the parse.
+numeric and length bounds. ``strip_unsupported_keywords`` removes those
+keywords from the schema sent on the wire and restates them in the field
+description. Because the API no longer enforces them, ``repair_bounds``
+clamps numbers and truncates over-long strings/lists before failing
+validation.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
-import dspy
-import json_repair
 import pydantic
-from dspy.utils.exceptions import AdapterParseError
 
 
 logger = logging.getLogger('ghost_investigator.adapters')
@@ -157,48 +147,3 @@ def repair_bounds(annotation: Any, value: Any) -> tuple[Any, bool]:
             if not fixed:
                 return value, changed
     return value, changed
-
-
-class StructuredJSONAdapter(dspy.JSONAdapter):
-    """``JSONAdapter`` whose response schema every provider accepts."""
-
-    def parse(self, signature, completion):
-        """Parse, repairing bound violations once before failing."""
-        try:
-            return super().parse(signature, completion)
-        except AdapterParseError as error:
-            repaired = _repair_completion(signature, completion)
-            if repaired is None:
-                raise
-            try:
-                fields = super().parse(signature, repaired)
-            except AdapterParseError:
-                raise error from None
-            logger.info(
-                'Repaired out-of-bounds output for %s.',
-                signature.__name__,
-            )
-            return fields
-
-    def _prepare_response_format(self, lm, lm_kwargs, signature):
-        super()._prepare_response_format(lm, lm_kwargs, signature)
-        response_format = lm_kwargs.get('response_format')
-        schema_fn = getattr(response_format, 'model_json_schema', None)
-        if schema_fn is not None:
-            # DSPy's model returns one precomputed dict; edit it in place.
-            strip_unsupported_keywords(schema_fn())
-
-
-def _repair_completion(signature, completion: str) -> str | None:
-    """Return the completion with bounds repaired, or None if unchanged."""
-    fields = json_repair.loads(completion)
-    if not isinstance(fields, dict):
-        return None
-    changed = False
-    for name, field in signature.output_fields.items():
-        if name in fields:
-            fields[name], field_changed = repair_bounds(
-                field.annotation, fields[name],
-            )
-            changed = changed or field_changed
-    return json.dumps(fields) if changed else None

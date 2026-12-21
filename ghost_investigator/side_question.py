@@ -25,11 +25,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-import dspy
-
-from ghost_investigator import module_factory
+from ghost_investigator import llm_runtime
 from ghost_investigator import untrusted
-from ghost_investigator import usage
 from ghost_investigator.paths import SESSION_STATE_FILENAME
 
 _TABLE = 'graph_state'
@@ -39,7 +36,7 @@ _MAX_QUERIES = 5
 _SUMMARY_CHARS = 300
 
 
-class AnswerSideQuestion(dspy.Signature):
+class AnswerSideQuestion(llm_runtime.PromptSpec):
     """Answer an analyst's question about an investigation in progress.
 
     Use only the snapshot. Say what the investigation is doing now,
@@ -47,10 +44,10 @@ class AnswerSideQuestion(dspy.Signature):
     Be brief and concrete; if the snapshot does not say, say so.
     """
 
-    snapshot: str = dspy.InputField(
+    snapshot: str = llm_runtime.InputField(
         desc='The investigation state when it last saved.')
-    question: str = dspy.InputField()
-    answer: str = dspy.OutputField(desc='A few sentences.')
+    question: str = llm_runtime.InputField()
+    answer: str = llm_runtime.OutputField(desc='A few sentences.')
 
 
 def load_snapshot(session_dir: Path) -> tuple[dict, str, int] | None:
@@ -139,9 +136,10 @@ def answer(session_dir: Path, question: str, lm: Any) -> str:
     if loaded is None:
         return 'The investigation has not saved any state yet.'
     state, step, _ = loaded
-    with dspy.context(lm=lm), usage.module_call('AnswerSideQuestion'):
-        predictor = module_factory.add_untrusted_clause(
-            dspy.Predict(AnswerSideQuestion))
-        prediction = predictor(
+    caller = llm_runtime.StructuredCaller(
+        AnswerSideQuestion, name='AnswerSideQuestion',
+    )
+    with llm_runtime.use_lm(lm):
+        prediction = caller(
             snapshot=snapshot_text(state, step), question=question)
     return str(prediction.answer)

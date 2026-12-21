@@ -39,7 +39,7 @@ import time
 import traceback
 from typing import Any
 
-import dspy
+from ghost_investigator import llm_runtime
 import yaml
 
 from evals import metrics
@@ -132,7 +132,7 @@ def build_config(
     return config
 
 
-def build_judge_lm(spec: dict | None) -> dspy.LM | None:
+def build_judge_lm(spec: dict | None) -> llm_runtime.LLMClient | None:
     """Construct the judge LM from the ``judge`` block, or None."""
     if not spec:
         return None
@@ -147,7 +147,7 @@ def build_judge_lm(spec: dict | None) -> dspy.LM | None:
             )
             return None
         kwargs['api_key'] = api_key
-    return dspy.LM(spec['model'], **kwargs)
+    return llm_runtime.LLMClient(spec['model'], **kwargs)
 
 
 def _default_investigate(**kwargs: Any) -> Any:
@@ -162,7 +162,7 @@ def run_once(
     scenario_name: str,
     profile_name: str,
     profile: dict,
-    judge_lm: dspy.LM | None,
+    judge_lm: llm_runtime.LLMClient | None,
     base_config: str | None = None,
     investigate: Investigate = _default_investigate,
     backend: str = 'timesketch',
@@ -252,7 +252,7 @@ def _usage_fields(
     investigation = getattr(result, 'usage', None)
     if investigation is None:
         return {
-            'usage': window, 'usage_source': 'dspy_history',
+            'usage': window, 'usage_source': 'llm_history',
             'usage_window': window, 'usage_truncated': truncated,
         }
     total = investigation.total
@@ -393,9 +393,6 @@ def run_suite(
     Returns:
         The directory the results were written to.
     """
-    dspy.configure_cache(
-        enable_disk_cache=False, enable_memory_cache=False,
-    )
     models = load_models(options.models_path)
     profiles = models.get('profiles', {})
     unknown = [p for p in options.profiles if p not in profiles]

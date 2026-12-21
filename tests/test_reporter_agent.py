@@ -37,7 +37,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 
-import dspy  # noqa: E402
+from ghost_investigator import llm_runtime  # noqa: E402
 
 from ghost_investigator.agents.reporter import (  # noqa: E402
     ReporterAgent,
@@ -526,7 +526,7 @@ class TestCompileReportEndToEnd:
             detailed_findings_markdown='',
         )
         compile_module = mock.MagicMock(
-            return_value=dspy.Prediction(report=canned),
+            return_value=llm_runtime.Prediction(report=canned),
         )
         agent = _StubReporter(compile_module)
         report = agent.compile_report(

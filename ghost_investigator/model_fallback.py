@@ -38,8 +38,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from dspy.utils import exceptions
-
+from ghost_investigator import llm_runtime as exceptions
 from ghost_investigator import usage
 
 logger = logging.getLogger(__name__)
@@ -160,6 +159,16 @@ class FallbackLM(usage.UsageRecordingLM):
     ) -> None:
         super().__init__(model, **kwargs)
         self.fallbacks = list(fallbacks)
+
+    def copy(self, **overrides: Any) -> 'FallbackLM':
+        merged = dict(self.kwargs)
+        merged.update(overrides)
+        return FallbackLM(
+            self.model,
+            [fb.copy(**overrides) if hasattr(fb, 'copy') else fb
+             for fb in self.fallbacks],
+            **merged,
+        )
 
     def _chain(self) -> list[Any]:
         return [self, *self.fallbacks]

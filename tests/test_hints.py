@@ -16,7 +16,6 @@
 import json
 import sqlite3
 
-import dspy
 from click.testing import CliRunner
 
 from ghost_investigator import hints
@@ -85,14 +84,26 @@ class TestSideQuestion:
         assert 'not saved' in side_question.answer(tmp_path, 'q', None)
 
     def test_answer_is_one_call_and_leaves_state(self, tmp_path):
+        import json
+        from ghost_investigator import llm_runtime
+        from ghost_investigator import untrusted
+
+        class _StubLM(llm_runtime.LLMClient):
+            def complete(self, messages, **kwargs):
+                del kwargs
+                resp = llm_runtime.LLMResponse(
+                    content=json.dumps({'answer': 'Checking accounts.'}),
+                )
+                self.update_history({'messages': messages})
+                return resp
+
         session = _session(tmp_path, _STATE)
         before = (session / 'graph_state.db').read_bytes()
-        lm = dspy.utils.DummyLM([{'answer': 'Checking accounts.'}])
+        lm = _StubLM('openai/test')
         assert side_question.answer(session, 'what now?', lm) == (
             'Checking accounts.')
         assert (session / 'graph_state.db').read_bytes() == before
         # Event text reaches this call, so it carries the clause.
-        from ghost_investigator import untrusted
         prompt = str(lm.history[-1]['messages'])
         assert untrusted.CLAUSE[:40] in prompt
 

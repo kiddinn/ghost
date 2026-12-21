@@ -11,16 +11,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Configuration loading and DSPy LM factory."""
+"""Configuration loading and LLM client factory."""
 
 import dataclasses
 import logging
 import os
 from pathlib import Path
 
-import dspy
 import yaml
 
+from ghost_investigator import llm_runtime
 from ghost_investigator import model_fallback
 from ghost_investigator import model_traits
 from ghost_investigator import usage
@@ -643,8 +643,8 @@ def load_config(
     )
 
 
-def build_lm(model_config: ModelConfig) -> dspy.LM:
-    """Construct a DSPy LM object from a ModelConfig.
+def build_lm(model_config: ModelConfig) -> llm_runtime.LLMClient:
+    """Construct an ``LLMClient`` from a ``ModelConfig``.
 
     Args:
         model_config (ModelConfig): The model configuration
@@ -730,8 +730,8 @@ def build_lm(model_config: ModelConfig) -> dspy.LM:
 
 def get_agent_lm(
     config: InvestigatorConfig, agent_name: str
-) -> dspy.LM:
-    """Return the DSPy LM configured for a given agent.
+) -> llm_runtime.LLMClient:
+    """Return the LLM client configured for a given agent.
 
     Falls back to the default model when no agent-specific
     override exists.

@@ -14,7 +14,7 @@
 """Lead Investigator (Planner-Worker) orchestrator.
 
 Replaces the multi-stage Burr graph and ~8 outer planning signatures
-with one reasoning ``dspy.ReAct`` Lead Investigator that dispatches
+with one native tool-calling Lead Investigator that dispatches
 parallel ``AgenticSubQuestionRunner`` workers, reacts dynamically to
 findings and leads, and exits through Ghost's mandatory verification
 and deterministic reporting gates.
@@ -29,10 +29,8 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-import dspy
-from dspy.lm15 import CacheConfig
-
 from ghost_investigator import entity_extraction
+from ghost_investigator import llm_runtime
 from ghost_investigator import untrusted
 from ghost_investigator import usage
 from ghost_investigator.agentic import worker as worker_mod
@@ -44,7 +42,6 @@ from ghost_investigator.hypothesis_tracker import (
     extend_hypotheses_for_followups,
     init_hypotheses_from_subquestions,
 )
-from ghost_investigator.module_factory import add_untrusted_clause
 from ghost_investigator.sigs.assessment import InvestigationAssessment
 from ghost_investigator.sigs.common_models import CompletionReason
 from ghost_investigator.sigs.decomposition import (
@@ -67,7 +64,7 @@ PLANNER_AGENT = 'investigator'
 _DEFAULT_PLANNER_MAX_TURNS = 10
 
 
-class LeadInvestigation(dspy.Signature):
+class LeadInvestigation(llm_runtime.PromptSpec):
     """Lead a forensic investigation by dispatching parallel worker agents.
 
     You are the Lead DFIR Investigator. Plan and steer the investigation
@@ -89,24 +86,24 @@ class LeadInvestigation(dspy.Signature):
       ``finish`` with your conclusion and confidence, then summarize.
     """
 
-    investigation_question: str = dspy.InputField(
+    investigation_question: str = llm_runtime.InputField(
         desc='The forensic question to answer.')
-    sketch_schema: str = dspy.InputField(
+    sketch_schema: str = llm_runtime.InputField(
         desc='Event count, time range, data types, and key fields.')
-    case_context: str = dspy.InputField(
+    case_context: str = llm_runtime.InputField(
         desc='Analyst tasking, time anchors, and known IOCs, if any.')
-    anti_forensics: str = dspy.InputField(
+    anti_forensics: str = llm_runtime.InputField(
         desc='Log-clearing or logging-gap signals detected in the sketch.')
-    analyst_hints: str = dspy.InputField(
+    analyst_hints: str = llm_runtime.InputField(
         desc='Hints provided by the analyst, if any.')
-    summary: str = dspy.OutputField(
+    summary: str = llm_runtime.OutputField(
         desc='Brief closing note on the completed investigation.')
 
 
-def _planner_lm(config: 'InvestigatorConfig') -> dspy.LM:
+def _planner_lm(config: 'InvestigatorConfig') -> llm_runtime.LLMClient:
     models = config.agent_models
     lm = build_lm(models.get(PLANNER_AGENT) or config.default_model)
-    return lm.copy(prompt_cache=CacheConfig(prefix='history'))
+    return lm.copy(prompt_cache=True)
 
 
 def _apply_step(
@@ -433,14 +430,14 @@ class PlannerToolbox:
             .format(len(self.state.findings))
         )
 
-    def tools(self) -> list[dspy.Tool]:
-        """DSPy tool wrappers for the Lead Investigator."""
+    def tools(self) -> list[Callable]:
+        """Native tool callables for the Lead Investigator."""
         return [
-            dspy.Tool(self.dispatch_workers),
-            dspy.Tool(self.read_findings),
-            dspy.Tool(self.check_coverage),
-            dspy.Tool(self.ask_analyst),
-            dspy.Tool(self.finish),
+            self.dispatch_workers,
+            self.read_findings,
+            self.check_coverage,
+            self.ask_analyst,
+            self.finish,
         ]
 
 
@@ -448,8 +445,8 @@ def run_planner_investigation(
     initial_state: 'GraphState',
     ctx: 'RunContext',
     *,
-    planner_lm: dspy.LM | None = None,
-    react_factory: Callable[[list[dspy.Tool]], dspy.Module] | None = None,
+    planner_lm: llm_runtime.LLMClient | None = None,
+    react_factory: Callable[[list[Callable]], Callable] | None = None,
 ) -> 'InvestigationResult':
     """Run an investigation using the Lead Investigator Planner-Worker loop.
 
@@ -473,13 +470,6 @@ def run_planner_investigation(
         _DEFAULT_PLANNER_MAX_TURNS,
         ctx.config.investigation.max_iterations * 2 + 2,
     )
-    if react_factory is not None:
-        planner = react_factory(box.tools())
-    else:
-        planner = add_untrusted_clause(
-            dspy.ReAct(LeadInvestigation, tools=box.tools(),
-                       max_iters=max_turns),
-        )
 
     case = getattr(state, 'case_context', None)
     af_signals = getattr(state, 'anti_forensics_signals', None) or []
@@ -503,12 +493,23 @@ def run_planner_investigation(
     }
 
     lm = planner_lm or _planner_lm(ctx.config)
-    adapter = dspy.ChatAdapter(use_native_function_calling=True)
     with usage.node_scope('lead_investigator') as records:
         with usage.module_call('lead_investigator'):
             try:
-                with dspy.context(lm=lm, adapter=adapter):
-                    planner(**inputs)
+                if react_factory is not None:
+                    planner = react_factory(box.tools())
+                    with llm_runtime.use_lm(lm):
+                        planner(**inputs)
+                else:
+                    llm_runtime.run_tool_loop(
+                        instructions=LeadInvestigation.instructions,
+                        inputs=inputs,
+                        tools=box.tools(),
+                        lm=lm,
+                        max_turns=max_turns,
+                        stop_when=lambda: box.finished,
+                        parallel_tool_calls=True,
+                    )
             except Exception as exc:  # pylint: disable=broad-except
                 logger.warning('Lead investigator stopped early: %s', exc)
     state = box.state

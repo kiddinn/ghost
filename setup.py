@@ -33,7 +33,6 @@ setup(
         ],
     },
     install_requires=[
-        'dspy>=3.5.0',
         'json_repair>=0.30',
         'pandas',
         'pydantic>=2.0',

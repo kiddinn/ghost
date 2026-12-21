@@ -327,7 +327,7 @@ class TestResolveHypothesisLLMFallback:
             'ghost_investigator'
             '.hypothesis_tracker.get_agent_lm',
             return_value=mock.MagicMock(),
-        ), mock.patch('dspy.context'):
+        ), mock.patch('ghost_investigator.llm_runtime.use_lm'):
             resolved = resolve_hypothesis(
                 state, state.plan.sub_questions[0],
                 finding, evaluate_module, config=mock.MagicMock(),
@@ -348,7 +348,7 @@ class TestResolveHypothesisLLMFallback:
             'ghost_investigator'
             '.hypothesis_tracker.get_agent_lm',
             return_value=mock.MagicMock(),
-        ), mock.patch('dspy.context'):
+        ), mock.patch('ghost_investigator.llm_runtime.use_lm'):
             resolved = resolve_hypothesis(
                 state, state.plan.sub_questions[0],
                 finding, evaluate_module, config=mock.MagicMock(),
@@ -371,7 +371,7 @@ class TestResolveHypothesisLLMFallback:
             'ghost_investigator'
             '.hypothesis_tracker.get_agent_lm',
             return_value=mock.MagicMock(),
-        ), mock.patch('dspy.context'):
+        ), mock.patch('ghost_investigator.llm_runtime.use_lm'):
             resolved = resolve_hypothesis(
                 state, state.plan.sub_questions[0],
                 finding, evaluate_module, config=mock.MagicMock(),

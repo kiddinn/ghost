@@ -30,8 +30,6 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-import dspy
-
 from ghost_investigator import evidence
 from ghost_investigator import untrusted
 from ghost_investigator import usage
@@ -705,14 +703,13 @@ class WorkerToolbox:
         self.leads.append(Lead(str(entity)[:200], str(why)[:300]))
         return 'Noted.'
 
-    def tools(self) -> list[dspy.Tool]:
-        """The tools, for ``dspy.ReAct``."""
-        functions: list[Callable] = [
+    def tools(self) -> list[Callable]:
+        """The native tool callables exposed to the worker loop."""
+        return [
             self.search, self.aggregate, self.field_stats,
             self.fetch_events, self.coverage, self.recall_templates,
             self.prior_queries, self.record_finding, self.note_lead,
         ]
-        return [dspy.Tool(f) for f in functions]
 
 
 def _needs_web_source(text: str, named: list[str]) -> bool:

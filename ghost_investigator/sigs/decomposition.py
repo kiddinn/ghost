@@ -20,7 +20,11 @@ decide when to pause for analyst input.
 
 import enum
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 
@@ -159,7 +163,7 @@ class InvestigationPlan(pydantic.BaseModel):
     )
 
 
-class DecomposeQuestion(dspy.Signature):
+class DecomposeQuestion(PromptSpec):
     """Break down a forensic question into sub-questions.
 
     Decompose into specific, independently answerable
@@ -232,24 +236,24 @@ class DecomposeQuestion(dspy.Signature):
     (vague, not falsifiable).
     """
 
-    question: str = dspy.InputField(
+    question: str = InputField(
         desc=(
             'The main forensic investigation question'
         )
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Plain-text description of available data, '
             'fields, and time range'
         )
     )
-    max_sub_questions: int = dspy.InputField(
+    max_sub_questions: int = InputField(
         desc=(
             'Upper bound on the number of sub-questions '
             'to generate'
         )
     )
-    previous_findings_summary: str = dspy.InputField(
+    previous_findings_summary: str = InputField(
         desc=(
             'Summary of findings from a prior '
             'investigation session for context. '
@@ -257,7 +261,7 @@ class DecomposeQuestion(dspy.Signature):
             'investigation.'
         )
     )
-    analyst_guidance: str = dspy.InputField(
+    analyst_guidance: str = InputField(
         desc=(
             'Plain-text summary of any directives the '
             'analyst gave during prior HITL prompts in '
@@ -271,7 +275,7 @@ class DecomposeQuestion(dspy.Signature):
             'received.'
         )
     )
-    tactic_checklist: str = dspy.InputField(
+    tactic_checklist: str = InputField(
         desc=(
             'MITRE ATT&CK tactic evidence checklist. '
             'For each tactic, lists artefacts and event '
@@ -282,7 +286,7 @@ class DecomposeQuestion(dspy.Signature):
             'performed.'
         )
     )
-    investigation_playbook: str = dspy.InputField(
+    investigation_playbook: str = InputField(
         desc=(
             'Structured investigation playbook matched '
             'to this question type (ransomware, BEC, '
@@ -293,7 +297,7 @@ class DecomposeQuestion(dspy.Signature):
             'no playbook matches.'
         )
     )
-    multi_platform_hint: str = dspy.InputField(
+    multi_platform_hint: str = InputField(
         desc=(
             'Comma-separated list of platforms detected '
             'in the sketch data (e.g. "windows, linux"). '
@@ -306,7 +310,7 @@ class DecomposeQuestion(dspy.Signature):
             'detected.'
         )
     )
-    scope_hint: str = dspy.InputField(
+    scope_hint: str = InputField(
         desc=(
             'Optional caller-supplied guidance for how '
             'broadly to decompose. When non-empty, treat '
@@ -321,7 +325,7 @@ class DecomposeQuestion(dspy.Signature):
             'decomposition is appropriate.'
         )
     )
-    learned_context: str = dspy.InputField(
+    learned_context: str = InputField(
         desc=(
             'Cross-case learning recalled from past '
             'investigations with overlapping MITRE tactics: '
@@ -337,7 +341,7 @@ class DecomposeQuestion(dspy.Signature):
             'string when no similar past cases were found.'
         )
     )
-    case_anchors: str = dspy.InputField(
+    case_anchors: str = InputField(
         desc=(
             'Analyst tasking for THIS case: the triggering '
             'incident/alert, known-relevant time window(s), and '
@@ -352,11 +356,11 @@ class DecomposeQuestion(dspy.Signature):
         )
     )
     investigation_plan: InvestigationPlan = (
-        dspy.OutputField()
+        OutputField()
     )
 
 
-class GenerateFollowup(dspy.Signature):
+class GenerateFollowup(PromptSpec):
     """Generate strategic follow-up sub-questions.
 
     Generate targeted follow-up sub-questions to fill
@@ -393,29 +397,29 @@ class GenerateFollowup(dspy.Signature):
     same entities as a question already asked is dropped.
     """
 
-    original_question: str = dspy.InputField(
+    original_question: str = InputField(
         desc=(
             'The original forensic investigation '
             'question'
         )
     )
-    missing_aspects: str = dspy.InputField(
+    missing_aspects: str = InputField(
         desc=(
             'JSON list of investigation aspects not '
             'yet answered'
         )
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc='Plain-text description of available data'
     )
-    prior_questions: str = dspy.InputField(
+    prior_questions: str = InputField(
         desc=(
             'JSON list of sub-question texts already '
             'investigated. Avoid generating semantically '
             'equivalent questions.'
         )
     )
-    entities_discovered: str = dspy.InputField(
+    entities_discovered: str = InputField(
         desc=(
             'Plain-text list of concrete entities '
             'observed so far in this investigation, '
@@ -426,7 +430,7 @@ class GenerateFollowup(dspy.Signature):
             'when it would test an open hypothesis.'
         )
     )
-    current_findings: str = dspy.InputField(
+    current_findings: str = InputField(
         desc=(
             'JSON list of findings from the current '
             'iteration with sub_question, status, '
@@ -438,7 +442,7 @@ class GenerateFollowup(dspy.Signature):
             'exist yet.'
         )
     )
-    active_hypotheses: str = dspy.InputField(
+    active_hypotheses: str = InputField(
         desc=(
             'JSON list of current per-sub-question '
             'hypotheses with their outcome '
@@ -449,7 +453,7 @@ class GenerateFollowup(dspy.Signature):
             'string when no hypotheses are tracked.'
         )
     )
-    analyst_guidance: str = dspy.InputField(
+    analyst_guidance: str = InputField(
         desc=(
             'Plain-text summary of any directives the '
             'analyst gave during prior HITL prompts. '
@@ -460,18 +464,18 @@ class GenerateFollowup(dspy.Signature):
             'been received.'
         )
     )
-    max_questions: int = dspy.InputField(
+    max_questions: int = InputField(
         desc=(
             'Maximum number of follow-up sub-questions '
             'to generate'
         )
     )
     followup_questions: list[SubQuestion] = (
-        dspy.OutputField()
+        OutputField()
     )
 
 
-class ShouldAskHuman(dspy.Signature):
+class ShouldAskHuman(PromptSpec):
     """Decide whether the investigation should pause for analyst input.
 
     Used at three decision points: after question
@@ -488,14 +492,14 @@ class ShouldAskHuman(dspy.Signature):
     autonomously.
     """
 
-    decision_point: str = dspy.InputField(
+    decision_point: str = InputField(
         desc=(
             'One of "post_decomposition", '
             '"post_finding", or "pre_followup". '
             'Identifies the kind of decision being made.'
         )
     )
-    situation: str = dspy.InputField(
+    situation: str = InputField(
         desc=(
             'Plain-text description of the current '
             'state, including any relevant findings, '
@@ -503,20 +507,20 @@ class ShouldAskHuman(dspy.Signature):
             'actions, and remaining iteration budget.'
         )
     )
-    should_ask: bool = dspy.OutputField(
+    should_ask: bool = OutputField(
         desc=(
             'True only when analyst input would '
             'meaningfully change the investigation '
             'path. False when the next step is obvious.'
         )
     )
-    question_for_analyst: str = dspy.OutputField(
+    question_for_analyst: str = OutputField(
         desc=(
             'Concise question to put to the analyst '
             '(empty when should_ask is False).'
         )
     )
-    options: list[str] = dspy.OutputField(
+    options: list[str] = OutputField(
         desc=(
             'Optional list of explicit choices for the '
             'analyst, or empty for free-text. Prefer '
@@ -526,7 +530,7 @@ class ShouldAskHuman(dspy.Signature):
     )
 
 
-class ClassifyToAttack(dspy.Signature):
+class ClassifyToAttack(PromptSpec):
     """Map a forensic question to MITRE ATT&CK tactics.
 
     Given a forensic investigation question, identify which
@@ -544,13 +548,13 @@ class ClassifyToAttack(dspy.Signature):
       "What persistence mechanisms exist?" → [TA0003]
     """
 
-    question: str = dspy.InputField(
+    question: str = InputField(
         desc=(
             'The forensic investigation question to '
             'classify'
         )
     )
-    tactic_ids: list[str] = dspy.OutputField(
+    tactic_ids: list[str] = OutputField(
         desc=(
             'MITRE ATT&CK tactic IDs in kill-chain '
             'order (e.g. ["TA0001", "TA0008"]). '

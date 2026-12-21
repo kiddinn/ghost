@@ -19,7 +19,11 @@ Linux), and the ``ExtractSketchFacts`` path that pulls case-specific
 values out of findings into ``SketchFact`` records.
 """
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 
@@ -133,7 +137,7 @@ class SketchFact(pydantic.BaseModel):
     )
 
 
-class ExtractSketchFacts(dspy.Signature):
+class ExtractSketchFacts(PromptSpec):
     """Extract case-specific values from a finding.
 
     Extract concrete values from an investigation finding
@@ -154,31 +158,31 @@ class ExtractSketchFacts(dspy.Signature):
     identifiable values.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The forensic sub-question that was '
             'investigated'
         )
     )
-    evidence_summary: str = dspy.InputField(
+    evidence_summary: str = InputField(
         desc=(
             'Summary of what was found '
             '(pandas summary, 600 char max)'
         )
     )
-    existing_values: str = dspy.InputField(
+    existing_values: str = InputField(
         desc=(
             'Comma-separated list of values already '
             'stored; skip duplicates'
         )
     )
-    has_new_facts: bool = dspy.OutputField(
+    has_new_facts: bool = OutputField(
         desc=(
             'True only if new concrete facts were '
             'extracted'
         )
     )
-    facts: list[SketchFact] = dspy.OutputField(
+    facts: list[SketchFact] = OutputField(
         desc=(
             'List of concrete case-specific facts '
             'extracted from this finding'
@@ -186,7 +190,7 @@ class ExtractSketchFacts(dspy.Signature):
     )
 
 
-class AskWindowsExpert(dspy.Signature):
+class AskWindowsExpert(PromptSpec):
     """Answer a sub-question using Windows forensic knowledge.
 
     Uses Windows OS internals knowledge, Windows Security
@@ -196,13 +200,13 @@ class AskWindowsExpert(dspy.Signature):
     context to identify the most relevant event IDs.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The forensic sub-question requiring '
             'Windows-specific context'
         )
     )
-    event_db_context: str = dspy.InputField(
+    event_db_context: str = InputField(
         desc=(
             'Matching Windows event ID records from '
             'the local database, '
@@ -211,18 +215,18 @@ class AskWindowsExpert(dspy.Signature):
             'Empty if the database is not available.'
         )
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Plain-text description of available data '
             'in the sketch'
         )
     )
     platform_context: PlatformContext = (
-        dspy.OutputField()
+        OutputField()
     )
 
 
-class AskMacOSExpert(dspy.Signature):
+class AskMacOSExpert(PromptSpec):
     """Answer a sub-question using macOS forensic knowledge.
 
     Uses macOS and OS X internals knowledge: FSEvents,
@@ -237,13 +241,13 @@ class AskMacOSExpert(dspy.Signature):
     context is empty, rely on general macOS knowledge.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The forensic sub-question requiring '
             'macOS-specific context'
         )
     )
-    artifact_context: str = dspy.InputField(
+    artifact_context: str = InputField(
         desc=(
             'Matching macOS artefact records from the '
             'local reference database, formatted as '
@@ -251,18 +255,18 @@ class AskMacOSExpert(dspy.Signature):
             'Empty if the database is not available.'
         )
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Plain-text description of available data '
             'in the sketch'
         )
     )
     platform_context: PlatformContext = (
-        dspy.OutputField()
+        OutputField()
     )
 
 
-class AskLinuxExpert(dspy.Signature):
+class AskLinuxExpert(PromptSpec):
     """Answer a sub-question using Linux forensic knowledge.
 
     Uses Linux internals knowledge: auditd and audit.log,
@@ -278,13 +282,13 @@ class AskLinuxExpert(dspy.Signature):
     context is empty, rely on general Linux knowledge.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The forensic sub-question requiring '
             'Linux-specific context'
         )
     )
-    artifact_context: str = dspy.InputField(
+    artifact_context: str = InputField(
         desc=(
             'Matching Linux artefact records from the '
             'local reference database, formatted as '
@@ -292,12 +296,12 @@ class AskLinuxExpert(dspy.Signature):
             'Empty if the database is not available.'
         )
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Plain-text description of available data '
             'in the sketch'
         )
     )
     platform_context: PlatformContext = (
-        dspy.OutputField()
+        OutputField()
     )

@@ -38,10 +38,14 @@ stays tight — quick-answer's hard budget is two LLM calls total
 docstring carry the safety load.
 """
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 
 
-class AnswerQuickly(dspy.Signature):
+class AnswerQuickly(PromptSpec):
     """Synthesise a short factual answer from cached facts and one query result.
 
     Honesty rules:
@@ -58,24 +62,24 @@ class AnswerQuickly(dspy.Signature):
         the explanation.
     """
 
-    question: str = dspy.InputField(
+    question: str = InputField(
         desc='The original factual question from the analyst.',
     )
-    cached_facts: str = dspy.InputField(
+    cached_facts: str = InputField(
         desc=(
             'Facts already known about this sketch (from '
             'SketchContextAgent.recall and MemoryAgent.recall).  '
             'May be empty.'
         ),
     )
-    query_summary: str = dspy.InputField(
+    query_summary: str = InputField(
         desc=(
             'Local summary of the single Timesketch query result '
             '(from PandasTools.summarise).  Empty when the cached '
             'facts already answer the question.'
         ),
     )
-    evidence_refs: list[str] = dspy.InputField(
+    evidence_refs: list[str] = InputField(
         desc=(
             'Saved-view names or event references backing the '
             'answer.  May be empty when the answer comes purely '
@@ -83,27 +87,27 @@ class AnswerQuickly(dspy.Signature):
         ),
     )
 
-    answer: str = dspy.OutputField(
+    answer: str = OutputField(
         desc=(
             'One- or two-sentence factual answer, or the literal '
             'string "Insufficient evidence" when no clear answer '
             'is supported by the inputs.'
         ),
     )
-    confidence: float = dspy.OutputField(
+    confidence: float = OutputField(
         desc=(
             'Confidence in the answer, 0.0 to 1.0.  Cap at 0.3 '
             'when evidence is missing or ambiguous.'
         ),
     )
-    escalation_recommended: bool = dspy.OutputField(
+    escalation_recommended: bool = OutputField(
         desc=(
             'True when the analyst should re-run the question as '
             'a full investigation.  Always True when confidence '
             'is at or below 0.3.'
         ),
     )
-    escalation_reason: str = dspy.OutputField(
+    escalation_reason: str = OutputField(
         desc=(
             'One-sentence reason when escalation is recommended; '
             'empty string otherwise.'

@@ -15,7 +15,6 @@
 
 import json
 
-import dspy
 import pytest
 
 from evals.engine.backend import InMemoryBackend
@@ -326,18 +325,21 @@ def _config():
 
 
 class _ScriptedWorker:
-    """Stands in for ReAct: calls tools in a fixed order."""
+    """Stands in for the tool loop: calls tools in a fixed order."""
 
     def __init__(self, tools, script):
-        self.tools = {t.name: t for t in tools}
+        self.tools = {t.__name__: t for t in tools}
         self.script = script
         self.inputs = None
 
     def __call__(self, **inputs):
+        from ghost_investigator import llm_runtime
         self.inputs = inputs
         for name, kwargs in self.script:
             self.tools[name](**kwargs)
-        return dspy.Prediction(summary='done', termination_reason='submit')
+        return llm_runtime.Prediction(
+            summary='done', termination_reason='submit',
+        )
 
 
 def _runner(script, audit=None, created=None):
@@ -410,7 +412,7 @@ class TestRunner:
 
     def test_worker_exception_keeps_recorded_findings(self):
         def factory(tools):
-            by_name = {t.name: t for t in tools}
+            by_name = {t.__name__: t for t in tools}
 
             def run(**_):
                 by_name['search'](query=_q(matchall={}))
@@ -438,14 +440,21 @@ class TestRunner:
         assert finding.status == FindingStatus.UNANSWERED
 
     def test_settlement_records_when_worker_did_not(self):
-        from dspy.utils import DummyLM
+        import json
+        from ghost_investigator import llm_runtime
+
+        class _StubLM(llm_runtime.LLMClient):
+            def complete(self, messages, **kwargs):
+                del messages, kwargs
+                return llm_runtime.LLMResponse(content=json.dumps({
+                    'status': 'answered', 'basis': 'observed',
+                    'summary': 'deploy ran curl|sh', 'stance': 'supports',
+                    'cited_events': ['memory/a2', 'memory/unseen'],
+                    'absent_data_types': [],
+                }))
+
         calls = []
-        lm = DummyLM([{
-            'status': 'answered', 'basis': 'observed',
-            'summary': 'deploy ran curl|sh', 'stance': 'supports',
-            'cited_events': ['memory/a2', 'memory/unseen'],
-            'absent_data_types': [],
-        }])
+        lm = _StubLM('openai/test')
         runner = worker.AgenticSubQuestionRunner(
             backend=InMemoryBackend(_EVENTS), config=_config(),
             audit_logger=lambda *a: calls.append(a), lm=lm,
@@ -480,13 +489,12 @@ class TestRunner:
             'F1 [unanswered/not_tested]')
 
     def test_default_react_has_tools_and_clause(self):
-        runner = _runner([])
-        # pylint: disable-next=protected-access
-        react = runner._default_react(toolbox.WorkerToolbox(
-            InMemoryBackend([]), evidence.RefLedger()).tools())
-        assert {'search', 'record_finding', 'submit'} <= set(react.tools)
-        assert 'evidence copied from logs' in (
-            react.react.signature.instructions)
+        from ghost_investigator import llm_runtime
+        tools = toolbox.WorkerToolbox(
+            InMemoryBackend([]), evidence.RefLedger()).tools()
+        assert {'search', 'record_finding'} <= {t.__name__ for t in tools}
+        caller = llm_runtime.StructuredCaller(worker.InvestigateSubQuestion)
+        assert 'evidence copied from logs' in caller.instructions
 
 
 class TestTagCitedEvidence:

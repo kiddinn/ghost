@@ -26,7 +26,7 @@ import shutil
 import sys
 from typing import TYPE_CHECKING, Literal
 
-import dspy
+from ghost_investigator import llm_runtime
 
 from ghost_investigator.graph.state import (
     GraphState,
@@ -194,7 +194,7 @@ def classify_request(
     lm = build_lm(config.default_model)
     factory = ModuleFactory(config)
     classifier = factory.classify_request
-    with dspy.context(lm=lm):
+    with llm_runtime.use_lm(lm):
         result = classifier(user_request=cleaned)
 
     return result.request_type, cleaned, save_artifacts

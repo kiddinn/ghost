@@ -32,10 +32,14 @@ embellishment, just a paragraph that an analyst can scan to decide
 whether the artifact is worth opening.
 """
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 
 
-class SummariseArtifact(dspy.Signature):
+class SummariseArtifact(PromptSpec):
     """Synthesise a one-paragraph synopsis of an OpenRelik tool output.
 
     Honesty rules:
@@ -55,21 +59,21 @@ class SummariseArtifact(dspy.Signature):
         of summarisation (we already have the bytes on disk).
     """
 
-    capability_name: str = dspy.InputField(
+    capability_name: str = InputField(
         desc=(
             'The OpenRelik capability name that produced this output '
             '(e.g. "yara_scan", "capa_decompile"). Lets the summary '
             'frame what kind of analysis was run.'
         ),
     )
-    output_kind: str = dspy.InputField(
+    output_kind: str = InputField(
         desc=(
             'One of "file_bytes", "report", "structured". Tells the '
             'summary how to frame the content: bytes need different '
             'descriptive language than a structured rules report.'
         ),
     )
-    raw_output_excerpt: str = dspy.InputField(
+    raw_output_excerpt: str = InputField(
         desc=(
             'Capped textual excerpt of the artifact (head of the '
             'file content for file_bytes, JSON-rendered head for '
@@ -78,7 +82,7 @@ class SummariseArtifact(dspy.Signature):
         ),
     )
 
-    llm_summary: str = dspy.OutputField(
+    llm_summary: str = OutputField(
         desc=(
             'One paragraph (3-6 sentences) describing what the '
             'excerpt contains and why an analyst might or might not '

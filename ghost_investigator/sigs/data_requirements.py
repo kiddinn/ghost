@@ -39,7 +39,11 @@ from __future__ import annotations
 
 import enum
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 
@@ -196,7 +200,7 @@ class DataGap(pydantic.BaseModel):
     )
 
 
-class AssessDataRequirements(dspy.Signature):
+class AssessDataRequirements(PromptSpec):
     """Enumerate the data requirements for an investigation question.
 
     Honesty rules:
@@ -270,24 +274,24 @@ class AssessDataRequirements(dspy.Signature):
     naming X. Skip psort / log2timeline entirely.
     """
 
-    question: str = dspy.InputField(
+    question: str = InputField(
         desc='The original investigation question.',
     )
-    plan: str = dspy.InputField(
+    plan: str = InputField(
         desc=(
             'Decomposition reasoning + sub-question summaries '
             'from ``InvestigationPlan``. Helps frame what data '
             'each branch will lean on.'
         ),
     )
-    pending_summary: str = dspy.InputField(
+    pending_summary: str = InputField(
         desc=(
             'One-line summaries of the sub-questions still '
             'pending (post-decomposition, pre-iteration). The '
             'requirements should support answering these.'
         ),
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Compact schema summary of the existing sketch '
             '(data_sources + key_fields + description). The '
@@ -296,7 +300,7 @@ class AssessDataRequirements(dspy.Signature):
             're-listing things already in the sketch.'
         ),
     )
-    available_collection_capabilities: str = dspy.InputField(
+    available_collection_capabilities: str = InputField(
         desc=(
             'Output of ``format_capabilities_for_prompt(caps, '
             'category="collection")``. May be the literal string '
@@ -306,7 +310,7 @@ class AssessDataRequirements(dspy.Signature):
         ),
     )
 
-    requirements: list[DataRequirement] = dspy.OutputField(
+    requirements: list[DataRequirement] = OutputField(
         desc=(
             'List of data requirements ordered by priority '
             '(highest first). Empty list when the existing '
@@ -315,7 +319,7 @@ class AssessDataRequirements(dspy.Signature):
     )
 
 
-class ClassifyDataGap(dspy.Signature):
+class ClassifyDataGap(PromptSpec):
     """Classify a single data requirement against the sketch and capabilities.
 
     Honesty rules:
@@ -341,7 +345,7 @@ class ClassifyDataGap(dspy.Signature):
       - ``justification`` is one sentence; the report shows it.
     """
 
-    requirement_summary: str = dspy.InputField(
+    requirement_summary: str = InputField(
         desc=(
             'Compact rendering of the requirement: '
             '"<data_type> | priority=<n> | rationale=<...> | '
@@ -349,14 +353,14 @@ class ClassifyDataGap(dspy.Signature):
             'classifier needs.'
         ),
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Compact schema summary of the existing sketch '
             '(data_sources + key_fields + description). Used to '
             'detect PRESENT.'
         ),
     )
-    entities_discovered_summary: str = dspy.InputField(
+    entities_discovered_summary: str = InputField(
         desc=(
             'Compact list of the entities the investigation has '
             'observed so far (canonical strings only, no '
@@ -365,7 +369,7 @@ class ClassifyDataGap(dspy.Signature):
             'available.'
         ),
     )
-    available_collection_capabilities: str = dspy.InputField(
+    available_collection_capabilities: str = InputField(
         desc=(
             'Output of ``format_capabilities_for_prompt(caps, '
             'category="collection")``. May be the literal string '
@@ -376,19 +380,19 @@ class ClassifyDataGap(dspy.Signature):
         ),
     )
 
-    gap_kind: DataGapKind = dspy.OutputField(
+    gap_kind: DataGapKind = OutputField(
         desc=(
             'One of present | absent_but_gatherable | '
             'absent_capability_missing | absent_ungatherable.'
         ),
     )
-    selected_capability_name: str | None = dspy.OutputField(
+    selected_capability_name: str | None = OutputField(
         desc=(
             'Capability name when gap_kind == '
             'ABSENT_BUT_GATHERABLE; None for the other three.'
         ),
     )
-    justification: str = dspy.OutputField(
+    justification: str = OutputField(
         desc=(
             'One sentence explaining the classification. '
             'Surfaces in the report.'

@@ -113,11 +113,25 @@ class TestScopes:
         assert base.total.calls == 0
 
     def test_structured_output_records_under_factory_name(self, lm):
-        module = module_factory.StructuredOutput(
-            lambda **kw: lm.update_history(_entry()), name='craft_query',
-        )
+        import json
+        from ghost_investigator import llm_runtime
+
+        class _Spec(llm_runtime.PromptSpec):
+            """Echo."""
+            question: str = llm_runtime.InputField()
+            answer: str = llm_runtime.OutputField()
+
+        def fake_complete(messages, **kwargs):
+            del messages, kwargs
+            lm.update_history(_entry())
+            return llm_runtime.LLMResponse(
+                content=json.dumps({'answer': 'ok'}),
+            )
+
+        lm.complete = fake_complete
+        caller = llm_runtime.StructuredCaller(_Spec, name='craft_query')
         with usage.node_scope('n') as records:
-            module(question='q')
+            caller(lm=lm, question='q')
         assert [r.signature for r in records] == ['craft_query']
 
 

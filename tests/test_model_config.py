@@ -17,13 +17,13 @@ import json
 import logging
 import types
 
-import dspy
 import pydantic
 import pytest
 
 from ghost_investigator import adapters
 from ghost_investigator import config as inv_config
 from ghost_investigator import llm_cache
+from ghost_investigator import llm_runtime
 from ghost_investigator import model_traits
 from ghost_investigator import module_factory
 
@@ -82,7 +82,7 @@ class TestParseModelConfig:
             })
 
 
-def _build(**fields) -> dspy.LM:
+def _build(**fields) -> llm_runtime.LLMClient:
     return inv_config.build_lm(inv_config.ModelConfig(**fields))
 
 
@@ -110,7 +110,7 @@ class TestBuildLm:
     def test_openai_reasoning_floor(self, caplog):
         with caplog.at_level(logging.WARNING):
             lm = _build(provider='openai', model='gpt-5', max_tokens=4096)
-        assert lm.kwargs['max_completion_tokens'] == 16000
+        assert lm.kwargs['max_tokens'] == 16000
         assert 'Raising max_tokens' in caplog.text
 
     def test_reasoning_effort_forwarded(self):
@@ -142,40 +142,16 @@ def test_lm_reasons_natively(lm, expected):
     assert model_traits.lm_reasons_natively(lm) is expected
 
 
-class TestAdaptiveReasoning:
+class TestStructuredCallerFactory:
 
-    @staticmethod
-    def _module() -> module_factory.AdaptiveReasoning:
-        module = module_factory.AdaptiveReasoning('question -> answer')
-        module.predict = lambda **kw: 'predict'
-        module.cot = lambda **kw: 'cot'
-        return module
-
-    def test_reasoning_model_uses_predict(self):
-        with dspy.context(lm=_fake_lm('anthropic/claude-sonnet-5-5')):
-            assert self._module()(question='q') == 'predict'
-
-    def test_plain_model_uses_cot(self):
-        with dspy.context(lm=_fake_lm('openai/gpt-4o')):
-            assert self._module()(question='q') == 'cot'
-
-    def test_factory_builds_adaptive_modules(self):
+    def test_factory_builds_structured_callers(self):
         factory = module_factory.ModuleFactory(config=None)
         craft = factory.craft_query
-        assert isinstance(craft, module_factory.StructuredOutput)
-        assert isinstance(craft.inner, module_factory.AdaptiveReasoning)
-        assert isinstance(factory.classify_request.inner, dspy.Predict)
-
-    def test_structured_output_scopes_adapter(self):
-        seen = []
-        module = module_factory.StructuredOutput(
-            lambda **kw: seen.append(dspy.settings.adapter),
+        assert isinstance(craft, llm_runtime.StructuredCaller)
+        assert isinstance(
+            factory.classify_request, llm_runtime.StructuredCaller,
         )
-        module(question='q')
-        assert isinstance(seen[0], adapters.StructuredJSONAdapter)
-        assert not isinstance(
-            dspy.settings.adapter, adapters.StructuredJSONAdapter,
-        )
+        assert 'evidence copied from logs' in craft.instructions
 
 
 def test_cache_fingerprint_includes_effort():
@@ -293,18 +269,30 @@ class TestBoundRepair:
         )
         assert not changed
 
-    def test_adapter_parse_repairs(self):
+    def test_caller_parse_repairs(self):
         signature = self._signature()
         name = next(iter(signature.output_fields))
         completion = json.dumps({name: self._plan(9)})
-        fields = adapters.StructuredJSONAdapter().parse(
-            signature, completion,
-        )
+
+        class _StubLM(llm_runtime.LLMClient):
+            def complete(self, messages, **kwargs):
+                del messages, kwargs
+                return llm_runtime.LLMResponse(content=completion)
+
+        caller = llm_runtime.StructuredCaller(signature)
+        fields = caller(lm=_StubLM('openai/test'), question='q')
         assert fields[name].sub_questions[0].priority == 5
 
     def test_other_errors_still_fail(self):
         signature = self._signature()
         name = next(iter(signature.output_fields))
         completion = json.dumps({name: self._plan('high')})
-        with pytest.raises(Exception, match='priority'):
-            adapters.StructuredJSONAdapter().parse(signature, completion)
+
+        class _StubLM(llm_runtime.LLMClient):
+            def complete(self, messages, **kwargs):
+                del messages, kwargs
+                return llm_runtime.LLMResponse(content=completion)
+
+        caller = llm_runtime.StructuredCaller(signature)
+        with pytest.raises(llm_runtime.StructuredOutputError, match='priority'):
+            caller(lm=_StubLM('openai/test'), question='q')

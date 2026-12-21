@@ -16,10 +16,10 @@
 import json
 import threading
 
-import dspy
 import pytest
 
 from ghost_investigator import llm_calls
+from ghost_investigator import llm_runtime
 from ghost_investigator import usage
 
 _MODEL = 'anthropic/claude-haiku-5-5'
@@ -120,7 +120,7 @@ def test_call_latency_measured(lm, tmp_path, monkeypatch):
         self.update_history(_entry())
         return ['ok']
 
-    monkeypatch.setattr(dspy.LM, '__call__', fake_call)
+    monkeypatch.setattr(llm_runtime.LLMClient, '__call__', fake_call)
     path = tmp_path / 'calls.jsonl'
     with llm_calls.recording(path):
         assert lm('hi') == ['ok']

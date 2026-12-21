@@ -391,7 +391,7 @@ def _call_extract_module(
     lm: Any | None,
 ):
     """Single ``ExtractFromArtefact`` invocation with optional lm context."""
-    import dspy
+    from ghost_investigator import llm_runtime
     kwargs = {
         'sub_question': sub_question,
         'artifact_summary': artifact_summary,
@@ -401,7 +401,7 @@ def _call_extract_module(
         'previous_attempt': previous_attempt,
     }
     if lm is not None:
-        with dspy.context(lm=lm):
+        with llm_runtime.use_lm(lm):
             return extract_module(**kwargs)
     return extract_module(**kwargs)
 
@@ -502,7 +502,6 @@ def _run_artefact_extraction(
     proposed a worker outside the resolved list, or when the worker
     returned nothing.
     """
-    import dspy
     from ghost_investigator.tools.extractors import (
         applicable_workers,
         format_for_llm,
@@ -776,7 +775,7 @@ def make_artifact(
     ``_maybe_append_ambient_artifacts`` consumer surfaces it
     unchanged. Any failure leaves ``llm_summary`` unmodified.
     """
-    import dspy
+    from ghost_investigator import llm_runtime
     path, sha256, size = spill_artifact_to_disk(
         payload, output_kind, cache_dir,
     )
@@ -790,7 +789,7 @@ def make_artifact(
     else:
         try:
             if lm is not None:
-                with dspy.context(lm=lm):
+                with llm_runtime.use_lm(lm):
                     prediction = summariser(
                         capability_name=capability_name,
                         output_kind=output_kind,

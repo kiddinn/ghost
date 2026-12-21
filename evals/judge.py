@@ -24,9 +24,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
-import dspy
-
 from evals.spec import LiveSpec
+from ghost_investigator import llm_runtime
 
 
 # The judge sees at most this many characters of report text.
@@ -37,7 +36,7 @@ VERDICT_PARTIAL = 'partially_correct'
 VERDICT_INCORRECT = 'incorrect'
 
 
-class JudgeConclusion(dspy.Signature):
+class JudgeConclusion(llm_runtime.PromptSpec):
     """Grade a forensic investigation report against known ground truth.
 
     Judge only the conclusion and its key supporting facts. `correct`:
@@ -49,16 +48,16 @@ class JudgeConclusion(dspy.Signature):
     the reverse). Formatting and length do not matter.
     """
 
-    question: str = dspy.InputField()
-    expected_answer: str = dspy.InputField(
+    question: str = llm_runtime.InputField()
+    expected_answer: str = llm_runtime.InputField(
         desc='yes / no / inconclusive',
     )
-    ground_truth: str = dspy.InputField()
-    report: str = dspy.InputField()
+    ground_truth: str = llm_runtime.InputField()
+    report: str = llm_runtime.InputField()
     verdict: Literal['correct', 'partially_correct', 'incorrect'] = (
-        dspy.OutputField()
+        llm_runtime.OutputField()
     )
-    rationale: str = dspy.OutputField(desc='One or two sentences.')
+    rationale: str = llm_runtime.OutputField(desc='One or two sentences.')
 
 
 @dataclasses.dataclass
@@ -70,7 +69,9 @@ class JudgeResult:
     error: str | None = None
 
 
-def judge(lm: dspy.LM, spec: LiveSpec, report_text: str) -> JudgeResult:
+def judge(
+    lm: llm_runtime.LLMClient, spec: LiveSpec, report_text: str,
+) -> JudgeResult:
     """Run the judge on one report.
 
     Args:
@@ -81,9 +82,14 @@ def judge(lm: dspy.LM, spec: LiveSpec, report_text: str) -> JudgeResult:
     Returns:
         A ``JudgeResult``; errors are captured, not raised.
     """
+    caller = llm_runtime.StructuredCaller(
+        JudgeConclusion,
+        name='JudgeConclusion',
+        include_untrusted_clause=False,
+    )
     try:
-        with dspy.context(lm=lm):
-            prediction = dspy.Predict(JudgeConclusion)(
+        with llm_runtime.use_lm(lm):
+            prediction = caller(
                 question=spec.question,
                 expected_answer=spec.expected_answer,
                 ground_truth=spec.answer_facts,

@@ -13,22 +13,22 @@
 # permissions and limitations under the License.
 """Tests for the ``ExtractFromArtefact`` DSPy signature (Phase 8.1)."""
 
-import dspy
 import pytest
 
+from ghost_investigator import llm_runtime
 from ghost_investigator.sigs.artifact_extract import (
     ExtractFromArtefact,
 )
 
 
 class TestSignatureShape:
-    """Structural assertions: the sig has the fields the callers expect."""
+    """Structural assertions: the spec has the fields the callers expect."""
 
-    def test_is_dspy_signature(self):
-        assert issubclass(ExtractFromArtefact, dspy.Signature)
+    def test_is_prompt_spec(self):
+        assert issubclass(ExtractFromArtefact, llm_runtime.PromptSpec)
 
     def test_input_fields_present(self):
-        fields = ExtractFromArtefact.model_fields
+        fields = ExtractFromArtefact.input_fields
         for name in (
             'sub_question',
             'artifact_summary',
@@ -41,7 +41,7 @@ class TestSignatureShape:
             )
 
     def test_output_fields_present(self):
-        fields = ExtractFromArtefact.model_fields
+        fields = ExtractFromArtefact.output_fields
         for name in (
             'should_extract',
             'worker_name',
@@ -76,29 +76,19 @@ class TestSignatureShape:
 
 
 class TestPredictWrapping:
-    """``dspy.Predict`` should accept the signature without error."""
+    """``StructuredCaller`` should accept the spec without error."""
 
     def test_predict_constructs(self):
-        # If the signature has a schema problem (e.g. an OutputField
-        # with an unsupported annotation), Predict instantiation
-        # raises here -- which would block Phase 8.3 wiring.
-        predict = dspy.Predict(ExtractFromArtefact)
-        assert predict is not None
+        caller = llm_runtime.StructuredCaller(ExtractFromArtefact)
+        assert caller is not None
+        assert ExtractFromArtefact.output_model() is not None
 
 
 class TestSkipPathContract:
-    """The caller relies on a specific shape when extraction is skipped.
-
-    These tests use a fake DSPy module (so no LM is invoked) to assert
-    that the *consumer side* of the contract -- "when ``should_extract``
-    is False, ``worker_name`` and ``pattern`` are empty" -- is
-    expressible in the dspy.Prediction shape downstream code consumes.
-    The signature docstring binds the LLM to honour this; the test
-    pins the shape so future refactors do not silently break it.
-    """
+    """The caller relies on a specific shape when extraction is skipped."""
 
     def test_skip_shape_has_empty_worker(self):
-        skip = dspy.Prediction(
+        skip = llm_runtime.Prediction(
             should_extract=False,
             worker_name='',
             pattern='',
@@ -110,7 +100,7 @@ class TestSkipPathContract:
         assert skip.pattern == ''
 
     def test_extract_shape_has_worker_and_regex(self):
-        extract = dspy.Prediction(
+        extract = llm_runtime.Prediction(
             should_extract=True,
             worker_name='grep',
             pattern='^Date:',

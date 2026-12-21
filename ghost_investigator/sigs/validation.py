@@ -22,7 +22,11 @@ forensic learning extractor (``ExtractForensicLearning`` +
 
 import enum
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 from ghost_investigator.sigs.common_models import (
@@ -417,7 +421,7 @@ class ForensicMemoryEntry(pydantic.BaseModel):
     )
 
 
-class ExtractForensicLearning(dspy.Signature):
+class ExtractForensicLearning(PromptSpec):
     """Extract a generalizable forensic learning to store.
 
     Extract from an investigation finding to store in
@@ -435,25 +439,25 @@ class ExtractForensicLearning(dspy.Signature):
     needs no further recording.
     """
 
-    sub_question: str = dspy.InputField(
+    sub_question: str = InputField(
         desc=(
             'The forensic sub-question that was '
             'investigated'
         )
     )
-    evidence_summary: str = dspy.InputField(
+    evidence_summary: str = InputField(
         desc=(
             'Truncated pandas summary of what was '
             'found (600 char max)'
         )
     )
-    platform: str = dspy.InputField(
+    platform: str = InputField(
         desc=(
             'Detected platform: "windows", "macos", '
             '"linux", or "unknown"'
         )
     )
-    is_novel: bool = dspy.OutputField(
+    is_novel: bool = OutputField(
         desc=(
             'True only if this finding contains '
             'generalizable knowledge worth '
@@ -462,5 +466,5 @@ class ExtractForensicLearning(dspy.Signature):
         )
     )
     memory_entry: ForensicMemoryEntry = (
-        dspy.OutputField()
+        OutputField()
     )

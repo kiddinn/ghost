@@ -18,8 +18,7 @@ from __future__ import annotations
 import threading
 import types
 
-import dspy
-
+from ghost_investigator import llm_runtime
 from ghost_investigator.agentic import planner
 from ghost_investigator.audit import AuditLogger
 from ghost_investigator.backends.timesketch import backend as ts_backend
@@ -221,7 +220,7 @@ class TestPlannerWorkerOrchestrator:
         observed_outputs: dict[str, str] = {}
 
         def fake_planner_factory(tools):
-            by_name = {t.name: t.func for t in tools}
+            by_name = {t.__name__: t for t in tools}
 
             def _run(**kwargs):
                 del kwargs
@@ -257,7 +256,7 @@ class TestPlannerWorkerOrchestrator:
         result = planner.run_planner_investigation(
             initial_state,
             ctx,
-            planner_lm=dspy.LM('openai/gpt-4o-mini', api_key='test'),
+            planner_lm=llm_runtime.LLMClient('openai/gpt-4o-mini', api_key='test'),
             react_factory=fake_planner_factory,
         )
 

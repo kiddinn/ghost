@@ -22,7 +22,11 @@ Timesketch operations.
 
 import enum
 
-import dspy
+from ghost_investigator.llm_runtime import (
+    InputField,
+    OutputField,
+    PromptSpec,
+)
 import pydantic
 
 
@@ -35,7 +39,7 @@ class RequestType(str, enum.Enum):
     QUICK_ANSWER = 'quick_answer'
 
 
-class ClassifyRequest(dspy.Signature):
+class ClassifyRequest(PromptSpec):
     """Classify a user request as investigation, action, or quick answer.
 
     An INVESTIGATION is a forensic question requiring search,
@@ -96,10 +100,10 @@ class ClassifyRequest(dspy.Signature):
     correct-answer outcome.
     """
 
-    user_request: str = dspy.InputField(
+    user_request: str = InputField(
         desc='The raw user request text.',
     )
-    request_type: RequestType = dspy.OutputField(
+    request_type: RequestType = OutputField(
         desc=(
             'Whether this is an investigative question, '
             'a direct action command, or a single '
@@ -142,7 +146,7 @@ class ActionPlan(pydantic.BaseModel):
     )
 
 
-class PlanAction(dspy.Signature):
+class PlanAction(PromptSpec):
     """Translate a user command into Timesketch operations.
 
     The user wants to perform a specific action on sketch
@@ -150,18 +154,18 @@ class PlanAction(dspy.Signature):
     what query to run and what mutation to apply.
     """
 
-    user_command: str = dspy.InputField(
+    user_command: str = InputField(
         desc='The natural-language action command.',
     )
-    schema_description: str = dspy.InputField(
+    schema_description: str = InputField(
         desc=(
             'Compact description of the sketch schema '
             '(fields, data sources, time range).'
         ),
     )
-    available_fields: str = dspy.InputField(
+    available_fields: str = InputField(
         desc='JSON list of available field names.',
     )
-    action_plan: ActionPlan = dspy.OutputField(
+    action_plan: ActionPlan = OutputField(
         desc='Structured plan for the action.',
     )

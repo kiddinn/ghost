@@ -17,8 +17,7 @@ import abc
 import contextlib
 from collections.abc import Generator
 
-import dspy
-
+from ghost_investigator import llm_runtime
 from ghost_investigator.config import (
     InvestigatorConfig,
     get_agent_lm,
@@ -52,13 +51,8 @@ class BaseInvestigatorAgent(abc.ABC):
 
     @contextlib.contextmanager
     def _use_lm(self) -> Generator[None, None, None]:
-        """Activate this agent's LM for DSPy calls.
-
-        Yields:
-            Nothing; all DSPy calls within the block use
-            this agent's LM.
-        """
-        with dspy.context(lm=self._lm):
+        """Activate this agent's LM for LLM calls."""
+        with llm_runtime.use_lm(self._lm):
             yield
 
     def get_config(self) -> InvestigatorConfig:
