@@ -38,7 +38,7 @@ from ghost_investigator.cli.setup import (
     type=str,
     help=(
         'Sketch to investigate: the 10-character id after'
-        ' /sketches/ in its URL.'
+        ' /sketch/ in its URL.'
     ),
 )
 @click.option(

@@ -29,6 +29,7 @@ Two modes:
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json as jsonlib
 import re
 from typing import Any
@@ -36,6 +37,8 @@ from urllib.parse import unquote
 
 from evals.engine import matching
 from evals.engine import tsq
+
+_DATE_ONLY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 SKETCH = 'AB12CD34EF'
 TIMELINE = 'tl-0000000000000000000001'
@@ -82,11 +85,13 @@ class FakeServer:
     """In-memory Timesketch server; pass ``.session`` to ``Client``."""
 
     def __init__(self, events=None, *, annotations=True,
-                 require_refresh=False, evaluate=False):
+                 bounds=True, require_refresh=False, evaluate=False):
         self.events = list(events or [])
         self.evaluate = evaluate
         self.query_log: list[QueryLogEntry] = []
         self.annotations = annotations
+        self.bounds = bounds
+        self.total_capped = False
         self.require_refresh = require_refresh
         self.tables: dict[str, dict] = {}
         self.query_events: dict[str, list[str]] = {}
@@ -151,10 +156,23 @@ class FakeServer:
             return self._search(params)
         if path == base + '/events/count':
             try:
-                total = len(self._matches(params.get('q', '')))
+                total = len(self._matches(
+                    params.get('q', ''),
+                    start=params.get('start'), end=params.get('end')))
             except ValueError as exception:
                 return _bad_query(exception)
             return FakeResponse(200, {'total': total, 'elapsed_ms': 1})
+        if path == base + '/events/bounds':
+            if not self.bounds:
+                return FakeResponse(404, {'detail': 'Not Found'})
+            timestamps = sorted(e['timestamp'] for e in self.events
+                                if e.get('timestamp'))
+            return FakeResponse(200, {
+                'first': timestamps[0] if timestamps else None,
+                'last': timestamps[-1] if timestamps else None,
+                'first_dated': None, 'last_past': None, 'active_end': None,
+                'busiest_day': None, 'busiest_day_count': None,
+            })
         if path == base + '/events/fields':
             keys = sorted({k for e in self.events for k in e['attributes']})
             return FakeResponse(200, {'fields': keys})
@@ -165,16 +183,26 @@ class FakeServer:
             return self._event_route(method, match, json)
         return FakeResponse(404, {'detail': 'Not Found'})
 
-    def _matches(self, query: str) -> list[dict]:
+    def _matches(
+        self,
+        query: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> list[dict]:
         ids = self.query_events.get(query)
         if ids is not None:
-            return [e for e in self.events if e['event_id'] in ids]
-        if not self.evaluate:
-            return list(self.events)
-        predicate = tsq.compile_search(query)
-        return sorted((e for e in self.events
-                       if predicate(self._view(e))),
-                      key=lambda e: e['timestamp'])
+            rows = [e for e in self.events if e['event_id'] in ids]
+        elif not self.evaluate:
+            rows = list(self.events)
+        else:
+            predicate = tsq.compile_search(query)
+            rows = sorted((e for e in self.events
+                           if predicate(self._view(e))),
+                          key=lambda e: e['timestamp'])
+        if start or end:
+            rows = _filter_time_range(rows, start, end)
+        return rows
 
     def _view(self, stored: dict) -> dict:
         """An event as the TSQ engine sees it (annotations included)."""
@@ -195,7 +223,8 @@ class FakeServer:
     def _evaluate_search(self, query, params, base, entry) -> FakeResponse:
         try:
             search, stages = tsq.split(query)
-            matches = self._matches(search)
+            matches = self._matches(
+                search, start=params.get('start'), end=params.get('end'))
             pipeline = (tsq.run_pipeline([self._view(e) for e in matches],
                                          stages) if stages else None)
         except ValueError as exception:
@@ -235,7 +264,8 @@ class FakeServer:
             return FakeResponse(200, {**base, 'events': [],
                                       'total': len(pipeline['rows']),
                                       'pipeline': pipeline})
-        matches = self._matches(query)
+        matches = self._matches(
+            query, start=params.get('start'), end=params.get('end'))
         start = int(params.get('cursor') or 0)
         limit = int(params.get('limit', 100))
         page = matches[start:start + limit]
@@ -248,6 +278,8 @@ class FakeServer:
             **base, 'events': events,
             'total': (len(matches) if params.get('with_total') == 'true'
                       else None),
+            'total_capped': (self.total_capped
+                             if params.get('with_total') == 'true' else False),
             'next_cursor': str(nxt) if nxt is not None else None,
         })
 
@@ -297,6 +329,29 @@ class FakeServer:
             self.comments.append({'event': key, **body})
             return FakeResponse(201, {'body': body['body']})
         return FakeResponse(405, {'detail': 'Method Not Allowed'})
+
+
+def _filter_time_range(
+    events: list[dict], start: str | None, end: str | None,
+) -> list[dict]:
+    """Filter ``events`` by ISO-8601 UTC ``start`` / ``end`` bounds."""
+    start_dt = matching.to_datetime(start) if start else None
+    end_dt = matching.to_datetime(end) if end else None
+    end_exclusive = bool(end and _DATE_ONLY.match(end.strip()))
+    if end_dt is not None and end_exclusive:
+        end_dt = end_dt + datetime.timedelta(days=1)
+    out = []
+    for item in events:
+        when = matching.to_datetime(item.get('timestamp'))
+        if when is None:
+            continue
+        if start_dt is not None and when < start_dt:
+            continue
+        if end_dt is not None and (when >= end_dt if end_exclusive
+                                   else when > end_dt):
+            continue
+        out.append(item)
+    return out
 
 
 def _bad_query(exception: Exception) -> FakeResponse:

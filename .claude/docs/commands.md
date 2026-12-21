@@ -10,7 +10,7 @@ pip install -e .
 export TIMESKETCH_SERVER_URL=https://timesketch.example.com   # or --server, or timesketch.server_url in the config
 export TIMESKETCH_API_KEY=...                                 # only read from the environment
 ```
-`--sketch-id` is the sketch's 10-character public id, the part after `/sketches/` in its URL.
+`--sketch-id` is the sketch's 10-character public id, the part after `/sketch/` in its URL.
 
 **Run CLI:**
 ```bash

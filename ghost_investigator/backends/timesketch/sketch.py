@@ -99,7 +99,7 @@ def connect(
     if not is_sketch_id(sketch_id):
         raise ValueError(
             '{0!r} is not a sketch id; ids are the 10 characters after '
-            '/sketches/ in the sketch URL'.format(sketch_id))
+            '/sketch/ in the sketch URL'.format(sketch_id))
     client = ts_client.Client(
         server_url, api_key, verify=verify, session=session)
     data = client.sketch(sketch_id)

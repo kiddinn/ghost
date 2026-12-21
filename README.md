@@ -158,7 +158,7 @@ export TIMESKETCH_SERVER_URL=https://timesketch.example.com
 export TIMESKETCH_API_KEY=...
 ```
 
-The server can also come from `--server` or `timesketch.server_url` in the config. The API key is only read from the environment, never from the config file. The sketch ID is the 10-character ID after `/sketches/` in the sketch's URL (e.g. `AB12CD34EF`).
+The server can also come from `--server` or `timesketch.server_url` in the config. The API key is only read from the environment, never from the config file. The sketch ID is the 10-character ID after `/sketch/` in the sketch's URL (e.g. `AB12CD34EF`).
 
 ---
 

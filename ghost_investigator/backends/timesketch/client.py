@@ -192,6 +192,8 @@ class Client:
         cursor: str | None = None,
         order: str = 'asc',
         with_total: bool = False,
+        start: str | None = None,
+        end: str | None = None,
     ) -> dict:
         """One page of ``GET /events/`` (an ``EventSearchResponse``)."""
         params: dict[str, Any] = {
@@ -204,16 +206,37 @@ class Client:
             params['cursor'] = cursor
         if with_total:
             params['with_total'] = 'true'
+        if start:
+            params['start'] = start
+        if end:
+            params['end'] = end
         return self.request(
             'GET', '/sketches/{0:s}/events/'.format(sketch_id),
             params=params)
 
-    def count(self, sketch_id: str, query: str) -> int:
+    def count(
+        self,
+        sketch_id: str,
+        query: str,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> int:
         """Exact number of events matching a pipe-free query."""
+        params: dict[str, Any] = {'q': query, 'language': 'tsq'}
+        if start:
+            params['start'] = start
+        if end:
+            params['end'] = end
         data = self.request(
             'GET', '/sketches/{0:s}/events/count'.format(sketch_id),
-            params={'q': query, 'language': 'tsq'})
+            params=params)
         return int(data.get('total') or 0)
+
+    def bounds(self, sketch_id: str) -> dict:
+        """Overall and filtered forensic timestamp bounds for the sketch."""
+        return self.request(
+            'GET', '/sketches/{0:s}/events/bounds'.format(sketch_id))
 
     def fields(self, sketch_id: str) -> list[str]:
         """Attribute names present in the sketch."""

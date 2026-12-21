@@ -114,15 +114,10 @@ class TimesketchBackend:
         fields = [f for f in self.known_fields() if f not in _BUILTIN]
         fields = fields[:self._max_fields]
         total = self._client.count(self.sketch_id, '')
-        span = self._table('| stats min(timestamp) as first, '
-                           'max(timestamp) as last')
+        time_range = self._time_range()
         sources = self._table('| top {0:d} data_type'.format(
             max(self._top_values, 50)))
         stats = self._field_stats(fields)
-        time_range = {}
-        if not span.empty:
-            time_range = {'min': str(span['first'].iloc[0]),
-                          'max': str(span['last'].iloc[0])}
         return {
             'total_events': total,
             'time_range': time_range,
@@ -137,6 +132,27 @@ class TimesketchBackend:
                 if 'data_type' in sources.columns else []
             ),
         }
+
+    def _time_range(self) -> dict[str, str]:
+        """Earliest and latest event timestamps, or ``{}`` on an empty sketch."""
+        try:
+            bounds = self._client.bounds(self.sketch_id)
+        except ts_client.ApiError as exception:
+            if not (exception.status in (404, 405)
+                    and _route_missing(exception)):
+                raise
+            span = self._table('| stats min(timestamp) as first, '
+                               'max(timestamp) as last')
+            if span.empty:
+                return {}
+            first = _text(span['first'].iloc[0])
+            last = _text(span['last'].iloc[0])
+        else:
+            first = _text(bounds.get('first'))
+            last = _text(bounds.get('last'))
+        if first and last:
+            return {'min': first, 'max': last}
+        return {}
 
     def _field_stats(self, fields: list[str]) -> dict[str, dict]:
         """Cardinality and sample values per field, in one request.
@@ -189,21 +205,23 @@ class TimesketchBackend:
         return_fields: list[str] | None = None,
         limit: int | None = None,
     ) -> base.SearchResult:
-        text = dialect.with_window(self.native(query), time_window)
+        text = self.native(query)
+        start, end = _window_bounds(time_window)
         limit = limit or self._capabilities.max_result_window
         _, pipes = dialect.split_pipes(text)
         if pipes:
-            return self._pipe_search(text, limit)
+            return self._pipe_search(text, limit, start=start, end=end)
         wanted = self._wanted_fields(return_fields)
         if len(wanted) <= MAX_COLUMNS:
-            return self._paged_search(text, wanted, limit)
+            return self._paged_search(text, wanted, limit,
+                                      start=start, end=end)
         fields = ', '.join(
             ['timestamp', 'timeline_id', 'event_id', 'message']
             + [_pipe_field(f) for f in wanted])
         return self._pipe_search(
             '{0:s} | fields {1:s} | head {2:d}'.format(
                 text or '*', fields, min(limit, PIPE_ROWS)),
-            limit, count_query=text)
+            limit, count_query=text, start=start, end=end)
 
     def _wanted_fields(self, return_fields: list[str] | None) -> list[str]:
         """Extra columns to fetch: ``data_type`` first, no built-ins."""
@@ -216,17 +234,25 @@ class TimesketchBackend:
         return ['data_type', *extra]
 
     def _paged_search(
-        self, query: str, columns: list[str], limit: int,
+        self,
+        query: str,
+        columns: list[str],
+        limit: int,
+        *,
+        start: str | None = None,
+        end: str | None = None,
     ) -> base.SearchResult:
-        rows, refs, total, cursor = [], [], None, None
+        rows, refs, total, total_capped, cursor = [], [], None, False, None
         while len(refs) < limit:
             page = self._client.search(
                 self.sketch_id, query, columns=columns,
                 limit=min(ts_client.PAGE_LIMIT, limit - len(refs)),
                 cursor=cursor, with_total=total is None,
+                start=start, end=end,
             )
             if total is None:
                 total = page.get('total')
+                total_capped = bool(page.get('total_capped'))
             for event in page.get('events') or []:
                 refs.append(base.EventRef(str(event['timeline_id']),
                                           str(event['event_id'])))
@@ -237,14 +263,21 @@ class TimesketchBackend:
         total = int(total) if total is not None else len(refs)
         return base.SearchResult(
             frame=pd.DataFrame(rows), refs=refs, total=max(total, len(refs)),
-            truncated=total > len(refs), native_query=query,
+            truncated=total_capped or total > len(refs), native_query=query,
         )
 
     def _pipe_search(
-        self, query: str, limit: int, count_query: str | None = None,
+        self,
+        query: str,
+        limit: int,
+        count_query: str | None = None,
+        *,
+        start: str | None = None,
+        end: str | None = None,
     ) -> base.SearchResult:
         page = self._client.search(self.sketch_id, query,
-                                   limit=ts_client.PAGE_LIMIT)
+                                   limit=ts_client.PAGE_LIMIT,
+                                   start=start, end=end)
         pipeline = page.get('pipeline') or {}
         if pipeline.get('kind') == 'events':
             events = page.get('events') or []
@@ -263,7 +296,8 @@ class TimesketchBackend:
         truncated = bool(pipeline.get('truncated'))
         total = len(frame)
         if count_query is not None:
-            total = self._client.count(self.sketch_id, count_query)
+            total = self._client.count(self.sketch_id, count_query,
+                                       start=start, end=end)
             truncated = truncated or total > len(frame)
         if len(frame) > limit:
             frame, refs, truncated = frame.iloc[:limit], refs[:limit], True
@@ -272,18 +306,23 @@ class TimesketchBackend:
             truncated=truncated, native_query=query,
         )
 
-    def _table(self, pipes: str, where: str = '') -> pd.DataFrame:
+    def _table(
+        self,
+        pipes: str,
+        where: str = '',
+        *,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> pd.DataFrame:
         """Run ``where | pipes`` and return the table."""
         page = self._client.search(
             self.sketch_id, '{0:s} {1:s}'.format(where, pipes).strip(),
-            limit=ts_client.PAGE_LIMIT)
+            limit=ts_client.PAGE_LIMIT, start=start, end=end)
         return _table_frame(page.get('pipeline') or {})
 
     def aggregate(self, spec: base.AggregationSpec) -> pd.DataFrame:
-        where = spec.where
-        if where is not None and not isinstance(where, str):
-            where = self._dialect.compile(where)
-        where = dialect.with_window(self.native(where), spec.time_window)
+        where = self.native(spec.where)
+        start, end = _window_bounds(spec.time_window)
         kind = base.AggregationKind(spec.kind)
         if kind == base.AggregationKind.HISTOGRAM:
             field = spec.fields[0] if spec.fields else 'timestamp'
@@ -291,7 +330,8 @@ class TimesketchBackend:
                 field = 'timestamp'
             table = self._table(
                 '| count by bucket({0:s}, {1:s}) as bucket | sort bucket'
-                .format(field, _interval(spec.interval)), where)
+                .format(field, _interval(spec.interval)), where,
+                start=start, end=end)
             if table.empty:
                 return pd.DataFrame(columns=['bucket', 'count'])
             return pd.DataFrame({'bucket': table['bucket'].astype(str),
@@ -299,7 +339,7 @@ class TimesketchBackend:
         if kind == base.AggregationKind.DISTINCT_COUNT:
             field = _one_field(spec)
             table = self._table('| stats distinct({0:s}) as count'.format(
-                _pipe_field(field)), where)
+                _pipe_field(field)), where, start=start, end=end)
             count = int(table['count'].iloc[0]) if not table.empty else 0
             return pd.DataFrame([{'count': count}])
         if kind == base.AggregationKind.COMPOSITE:
@@ -307,11 +347,12 @@ class TimesketchBackend:
                 raise ValueError('a composite aggregation needs fields')
             group = ', '.join(_pipe_field(f) for f in spec.fields)
             table = self._table('| count by {0:s} | sort -count | head {1:d}'
-                                .format(group, spec.limit), where)
+                                .format(group, spec.limit), where,
+                                start=start, end=end)
             return _rename_groups(table, spec.fields)
         field = _one_field(spec)
         table = self._table('| top {0:d} {1:s}'.format(
-            spec.limit, _pipe_field(field)), where)
+            spec.limit, _pipe_field(field)), where, start=start, end=end)
         return _rename_groups(table, (field,))
 
     def fetch_events(
@@ -342,12 +383,11 @@ class TimesketchBackend:
     ) -> dict[str, base.Coverage]:
         if not data_types:
             return {}
-        where = dialect.with_window(
-            self._dialect.compile(filters.any_of('data_type', data_types)),
-            time_window)
+        where = self._dialect.compile(filters.any_of('data_type', data_types))
+        start, end = _window_bounds(time_window)
         table = self._table('| stats count() as count, min(timestamp) as '
                             'first, max(timestamp) as last by data_type',
-                            where)
+                            where, start=start, end=end)
         found = {}
         for record in table.to_dict('records'):
             found[str(record.get('data_type', '')).lower()] = record
@@ -404,7 +444,7 @@ class TimesketchBackend:
 
     def link_for(self, query: str) -> str:
         """URL of the sketch's event view running ``query``."""
-        return '{0:s}/sketches/{1:s}/events?{2:s}'.format(
+        return '{0:s}/sketch/{1:s}/events?{2:s}'.format(
             self._ui_url, self.sketch_id, urlencode({'q': query}))
 
     def _annotate(self, method, ref: base.EventRef, value: str) -> None:
@@ -478,5 +518,15 @@ def _route_missing(exception: ts_client.ApiError) -> bool:
     return exception.message.strip().lower() in ('not found', '')
 
 
+def _window_bounds(
+    window: base.TimeWindow | None,
+) -> tuple[str | None, str | None]:
+    if window is None:
+        return None, None
+    return window.start or None, window.end or None
+
+
 def _text(value) -> str | None:
-    return None if value in (None, '') else str(value)
+    if value is None or value == '' or pd.isna(value):
+        return None
+    return str(value)

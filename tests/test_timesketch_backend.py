@@ -107,16 +107,27 @@ class TestSearch:
         assert result.truncated
         assert server.searches()[0]['limit'] == 10
 
+    def test_total_capped_marks_truncation(self):
+        server = fake.FakeServer(_events(10))
+        server.total_capped = True
+        result = _backend(server).search('x', return_fields=['username'],
+                                         limit=10)
+        assert result.count == 10
+        assert result.total == 10
+        assert result.truncated
+
     def test_time_window_and_filter_expr(self):
         server = fake.FakeServer(_events(1))
         _backend(server).search(
             f.eq('username', 'alice'),
-            time_window=base.TimeWindow(start='2026-01-01T00:00:00'),
+            time_window=base.TimeWindow(start='2026-01-01T00:00:00',
+                                        end='2026-01-02T00:00:00'),
             return_fields=['username'],
         )
-        assert server.searches()[0]['q'] == (
-            '("username":"alice") AND '
-            'datetime:["2026-01-01T00:00:00" TO *]')
+        params = server.searches()[0]
+        assert params['q'] == '"username":"alice"'
+        assert params['start'] == '2026-01-01T00:00:00'
+        assert params['end'] == '2026-01-02T00:00:00'
 
     def test_wide_field_list_uses_fields_pipe(self):
         server = fake.FakeServer(_events(3))
@@ -208,8 +219,31 @@ class TestAggregate:
 
 class TestSchema:
 
-    def test_describe_schema_in_four_requests(self):
+    def test_describe_schema_uses_bounds_endpoint(self):
         server = fake.FakeServer(_events(4))
+        server.table('| top 50 data_type', ['data_type', 'count'],
+                     [['windows:evtx:record', 4]])
+        server.table(
+            '| stats distinct(event_identifier) as n0, '
+            'values(event_identifier) as v0, distinct(username) as n1, '
+            'values(username) as v1',
+            ['n0', 'v0', 'n1', 'v1'], [[1, ['4624'], 3,
+                                        ['user0', 'user1', 'user2']]])
+        schema = _backend(server, top_values=2).describe_schema()
+        assert schema['total_events'] == 4
+        assert schema['time_range'] == {
+            'min': '2026-01-01T00:00:00.000000Z',
+            'max': '2026-01-01T00:03:00.000000Z',
+        }
+        assert schema['data_sources'] == ['windows:evtx:record']
+        by_name = {fld['name']: fld for fld in schema['fields']}
+        assert by_name['username']['cardinality'] == 3
+        assert by_name['username']['sample_values'] == ['user0', 'user1']
+        assert 'data_type' in by_name
+        assert len(server.requests) == 5  # fields, count, bounds, 2 pipe tables
+
+    def test_describe_schema_falls_back_when_bounds_missing(self):
+        server = fake.FakeServer(_events(4), bounds=False)
         server.table('| stats min(timestamp) as first, max(timestamp) as '
                      'last', ['first', 'last'],
                      [['2026-01-01 00:00:00', '2026-01-01 00:03:00']])
@@ -222,15 +256,23 @@ class TestSchema:
             ['n0', 'v0', 'n1', 'v1'], [[1, ['4624'], 3,
                                         ['user0', 'user1', 'user2']]])
         schema = _backend(server, top_values=2).describe_schema()
-        assert schema['total_events'] == 4
         assert schema['time_range'] == {'min': '2026-01-01 00:00:00',
                                         'max': '2026-01-01 00:03:00'}
-        assert schema['data_sources'] == ['windows:evtx:record']
-        by_name = {fld['name']: fld for fld in schema['fields']}
-        assert by_name['username']['cardinality'] == 3
-        assert by_name['username']['sample_values'] == ['user0', 'user1']
-        assert 'data_type' in by_name
-        assert len(server.requests) == 5  # fields, count, 3 pipe tables
+
+    def test_describe_schema_empty_sketch_has_empty_time_range(self):
+        server = fake.FakeServer([])
+        server.table('| top 50 data_type', ['data_type', 'count'], [])
+        schema = _backend(server).describe_schema()
+        assert schema['total_events'] == 0
+        assert schema['time_range'] == {}
+
+    def test_describe_schema_empty_sketch_fallback_ignores_nulls(self):
+        server = fake.FakeServer([], bounds=False)
+        server.table('| stats min(timestamp) as first, max(timestamp) as '
+                     'last', ['first', 'last'], [[None, None]])
+        server.table('| top 50 data_type', ['data_type', 'count'], [])
+        schema = _backend(server).describe_schema()
+        assert schema['time_range'] == {}
 
 
 class TestWrites:
@@ -280,7 +322,7 @@ class TestWrites:
     def test_save_view_returns_ui_link(self):
         backend = _backend(fake.FakeServer(), ui_url='https://ui.example/')
         link = backend.save_view('AI: q', '"username":"alice"')
-        assert link == ('https://ui.example/sketches/AB12CD34EF/events?'
+        assert link == ('https://ui.example/sketch/AB12CD34EF/events?'
                         'q=%22username%22%3A%22alice%22')
 
 
@@ -303,7 +345,7 @@ class TestThroughSketchTools:
         assert list(frame['_id']) == ['e000', 'e001', 'e002']
         assert set(frame['_index']) == {fake.TIMELINE}
         ref = tools.save_evidence(pending)
-        assert ref.view_name.startswith('https://ts.example/sketches/')
+        assert ref.view_name.startswith('https://ts.example/sketch/')
         assert all(server.tags[(fake.TIMELINE, e)][0]['tag'] == pending.tag
                    for e in ('e000', 'e001', 'e002'))
 
