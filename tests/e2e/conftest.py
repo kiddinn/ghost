@@ -59,6 +59,8 @@ def e2e_config():
         max_sub_questions=4,
         max_followup_questions=2,
         sample_size=5,
+        # Scripted e2e/golden scenarios mock the Burr-graph signatures.
+        orchestrator_mode='graph',
     )
     return InvestigatorConfig(
         default_model=default_model,
