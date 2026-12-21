@@ -484,6 +484,12 @@ def _dispatch_investigation(
         cache_dir=cache_dir,
     )
 
+    if getattr(config.investigation, 'orchestrator_mode', 'graph') == 'planner':
+        from ghost_investigator.agentic.planner import (
+            run_planner_investigation,
+        )
+        return run_planner_investigation(initial_state, ctx)
+
     db_path = (
         cache_dir / 'graph_state.db' if cache_dir else None
     )

@@ -384,9 +384,30 @@ All agent LLM calls go through `self._use_lm()` — a context manager that activ
 
 ---
 
-## Claude Code integration
+## Agent & MCP integration (Antigravity, Claude Code, Cursor)
 
-A user-invocable skill ships at `.claude/skills/investigate/SKILL.md`. From inside Claude Code you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings grouped by confidence tier (Key / Supporting / Inconclusive) directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
+Ghost can be used from coding/AI agents in two ways:
+
+1. **MCP stdio server (`ghost-mcp`)** — exposes Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`) directly over JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement. Register it in your MCP client config:
+
+```json
+{
+  "mcpServers": {
+    "ghost-forensics": {
+      "command": "/path/to/tsenv/bin/python",
+      "args": ["-m", "ghost_investigator.mcp_server"],
+      "env": {
+        "TIMESKETCH_SERVER_URL": "https://timesketch.example.com",
+        "TIMESKETCH_API_KEY": "your-api-key"
+      }
+    }
+  }
+}
+```
+
+Or run `ghost-mcp --server https://timesketch.example.com` directly after `pip install -e .`.
+
+2. **Batch skill (`.claude/skills/investigate/SKILL.md`)** — from inside Claude Code you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
 
 ---
 

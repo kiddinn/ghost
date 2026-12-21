@@ -116,6 +116,21 @@ GHOST_TSQ_SERVER=/path/to/timesketch/server GHOST_TSQ_PYTHON=/path/to/py314/bin/
 ```bash
 TIMESKETCH_SERVER_URL=https://ts.example TIMESKETCH_API_KEY=... ghost-mcp
 ```
+MCP client configuration snippet:
+```json
+{
+  "mcpServers": {
+    "ghost-forensics": {
+      "command": "/path/to/tsenv/bin/python",
+      "args": ["-m", "ghost_investigator.mcp_server"],
+      "env": {
+        "TIMESKETCH_SERVER_URL": "https://timesketch.example.com",
+        "TIMESKETCH_API_KEY": "your-api-key"
+      }
+    }
+  }
+}
+```
 Exposes 10 guarded DFIR tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`) over newline-delimited JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement.
 
 **Run a specific test file** (no test runner config present -- use pytest directly):

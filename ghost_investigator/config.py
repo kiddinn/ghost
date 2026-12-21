@@ -117,6 +117,9 @@ class InvestigationConfig:
     # Max sub-question workers run concurrently within a priority
     # tier (1 = strictly sequential).
     worker_max_parallel: int = 4
+    # Outer orchestrator: 'planner' (Lead Investigator ReAct loop +
+    # parallel workers) or 'graph' (legacy Burr state machine).
+    orchestrator_mode: str = 'planner'
 
 
 @dataclasses.dataclass
