@@ -13,7 +13,7 @@ Ghost targets the **rewritten Timesketch server** (FastAPI + ClickHouse). It run
 
 ## How it works
 
-The investigator breaks a forensic question into a structured, iterative loop:
+The investigator runs a **Planner–Worker** loop with native multi-tool calling and mandatory verification/reporting exit gates:
 
 ```
 Question
@@ -22,31 +22,34 @@ Question
 Schema Explorer  ── discovers fields, data sources, and time range via the API
    │                (a handful of TSQ pipe queries; result cached for the session)
    ▼
-Investigator Agent  ── decomposes the question into prioritised sub-questions
+Anti-Forensics Scanner  ── checks for log clears / logging gaps before querying
    │
    ▼
-┌─ per iteration ─────────────────────────────────────────────────────────────┐
-│  ┌─ for each sub-question ──────────────────────────────────────────────┐  │
-│  │  Memory Agent  ── keyword recall of cross-case forensic patterns     │  │
-│  │  Sketch Context Agent  ── LLM-filtered case knowledge consultation   │  │
-│  │  Platform Expert  ── OS-specific guidance (Windows / macOS / Linux)  │  │
-│  │  Query Expert  ── crafts a TSQ query or a neutral aggregation        │  │
-│  │  SketchTools  ── runs it on the backend, tags the cited events       │  │
-│  │  PandasTools  ── summarises results locally (no raw events to LLM)   │  │
-│  │  → SubQuestionFinding (status, confidence + explanation, EvidenceRef)│  │
-│  │  Memory Agent  ── learns cross-case forensic patterns                │  │
-│  │  Sketch Context Agent  ── learns case-specific facts                 │  │
-│  └──────────────────────────────────────────────────────────────────────┘  │
+┌─ Lead Investigator (agentic/planner.py) ────────────────────────────────────┐
+│  Native tool-calling planner: dispatches 1–4 independent sub-questions      │
+│  per batch, checks source coverage, inspects findings, pivots on entities   │
 │                                                                             │
-│  Investigator Agent  ── assesses whether the question is answered           │
-│    ├── complete → Reporter Agent → report (markdown / HTML / JSON)         │
-│    └── gaps remain → generate follow-up questions → next iteration         │
+│  ┌─ Parallel Sub-Question Workers (agentic/worker.py, up to 4 concurrent) ┐ │
+│  │  Each worker runs a native multi-tool-call loop (search, aggregate,    │ │
+│  │  field_stats, fetch_events, coverage, recall_templates, prior_queries, │ │
+│  │  record_finding, note_lead) with turn, query, and token caps.          │ │
+│  │  • RefLedger verifies every cited event came from a real search        │ │
+│  │  • coverage() enforces that absence claims check source ingestion      │ │
+│  │  • untrusted.mark() isolates log text from instructions                │ │
+│  └────────────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────────┘
+   │  finish() or budget cap
+   ▼
+Verifier Agent  ── judicial audit of every finding (GROUNDED / UNSUPPORTED /
+   │               CONTRADICTED) + bounded remediation pass + demotions
+   ▼
+Reporter Agent  ── deterministic three-section report body + grounded executive
+   │               summary, recommendations, and evidence links
    ▼
 InvestigationResult
 ```
 
-Each iteration can generate follow-up questions to fill gaps. The loop stops when the investigator agent declares the question answered, or when the configured iteration limit is reached.
+The Lead Investigator reacts dynamically to what workers uncover (pivoting on discovered users, hosts, IPs, processes, and hashes) and stops when all key angles are answered or the configured iteration/query/token budget is reached.
 
 ### Evidence trail
 
@@ -74,10 +77,13 @@ The full module map is in [`.claude/docs/architecture.md`](.claude/docs/architec
 ```
 ghost_investigator/
 ├── pipeline.py              # run_investigation(), make_tools() — programmatic entry points
+├── llm_runtime.py           # Thin native multi-provider HTTP client, tool loop, Pydantic structured outputs
+├── mcp_server.py            # Zero-dependency JSON-RPC 2.0 stdio MCP server (ghost-mcp)
 ├── cli/                     # ghost CLI (click) and report formatters (story, markdown, json, html)
-├── graph/                   # The investigation loop as a Burr graph
-├── agents/                  # Schema explorer, investigator, query expert, reporter, verifier, platform experts, memory
-├── agentic/                 # Tool-using sub-question worker with cited findings
+├── agentic/                 # Lead Investigator planner (planner.py), parallel workers (worker.py), toolbox (toolbox.py)
+├── graph/                   # Shared state models (GraphState, RunContext) and pure step functions (nodes.py)
+├── agents/                  # Schema explorer, verifier, reporter, quick answer, action, platform experts, memory
+├── sigs/                    # PromptSpec schemas + Pydantic output models (grouped by domain)
 ├── sketch_tools.py          # Backend-neutral query dispatch, in-run dedup, session cache, evidence tagging
 ├── backends/
 │   ├── base.py, filters.py  # SearchBackend contract and the neutral filter IR
@@ -93,17 +99,18 @@ evals/                       # Live-model evals over a fake Timesketch server th
 
 | Component | Role |
 |-----------|------|
+| `llm_runtime.py` | Thin native multi-provider HTTP client (OpenAI, Anthropic, Google Gemini, Ollama, OpenAI-compatible) supporting parallel tool calls per turn, prompt-caching breakpoints, and Pydantic JSON-schema structured outputs |
+| `Lead Investigator` (`agentic/planner.py`) | Native tool-calling planner that dispatches parallel sub-question worker batches, checks coverage, pivots on discovered entities, and hands off to the mandatory verification and reporting gates |
+| `AgenticSubQuestionRunner` (`agentic/worker.py`) | Thread-safe parallel sub-question worker (`execute()` + main-thread `commit()`) running a native multi-tool-call loop over `WorkerToolbox` with `RefLedger` citation checks and `coverage()` absence enforcement |
+| `GhostMCPServer` (`mcp_server.py`) | Stdio MCP server (`ghost-mcp`) exposing Ghost's guarded DFIR tools directly to external agents (Antigravity, Claude Code, Cursor) |
 | `SchemaExplorerAgent` | Turns the backend's schema description (fields, sample values, data sources, time range) into a `SchemaSummary` with one LLM call |
-| `InvestigatorAgent` | ATT&CK-aware decomposition (classifies tactics, builds kill-chain checklist), assesses completeness, generates strategic follow-ups with temporal/causal/blast-radius pivots |
-| `QueryExpertAgent` | Produces a `QuerySpec` (a TSQ query, or a neutral aggregation) for each sub-question; recalls proven templates from `QueryTemplateLibrary`. LLM-written TSQ is repaired in code before it runs (see below) |
-| `WindowsExpertAgent` | Optional. Combines a local SQLite database of Windows Security + Sysmon Event IDs (with MITRE technique mapping) with LLM knowledge |
-| `MacOSExpertAgent` | Optional. Combines a SQLite artefact database (~80 macOS artefacts) with LLM forensic knowledge |
-| `MemoryAgent` | Optional. **Cross-case forensic memory** — maintains a SQLite database of generalizable patterns pre-seeded with built-in artifacts covering Windows, macOS, and Linux. Keyword-based recall (no LLM) hints the query expert; LLM-based learning persists novel, case-agnostic findings for future investigations |
-| `SketchContextAgent` | Optional. **Case knowledge agent** — stores case-specific facts (usernames, hostnames, paths, tools) discovered during investigation. Per-sub-question `consult()` uses an LLM call to select only relevant facts and produce query refinement hints. Entries expire after a configurable TTL (default 90 days) |
-| `ReporterAgent` | Compiles all `SubQuestionFinding` objects into an `InvestigationReport` with executive summary and recommendations |
-| `SketchTools` | Runs searches and aggregations on the sketch's backend, tags evidence, records evidence links, and keeps a per-session query cache |
-| `TimesketchBackend` | The REST client side: paged search, TSQ pipe aggregations and coverage, event annotations (tags, comments) |
-| `PandasTools` | Summarises DataFrames locally; the only thing the LLM sees is the summary |
+| `VerifierAgent` | Judicial audit between investigation completion and reporting: grades every finding (`GROUNDED` / `UNSUPPORTED` / `CONTRADICTED`), triggers bounded remediation, and demotes unresolved findings |
+| `ReporterAgent` | Compiles all `SubQuestionFinding` objects into an `InvestigationReport` with a deterministically rendered three-section body, executive summary, and recommendations |
+| `WindowsExpertAgent` / `MacOSExpertAgent` / `LinuxExpertAgent` | Optional platform experts combining local SQLite artefact/event-ID databases (with MITRE ATT&CK mapping) and LLM knowledge |
+| `MemoryAgent` | Optional **cross-case forensic memory** (`forensic_memory.db`) storing generalizable patterns across investigations |
+| `SketchContextAgent` | Optional **case knowledge store** (`sketch_context/sketch_<id>.db`) tracking per-sketch entities and facts (90-day TTL) |
+| `TimesketchBackend` | The REST client side: paged search, TSQ pipe aggregations and coverage, `/events/bounds`, event annotations (tags, agent stars, comments) |
+| `PandasTools` | Summarises DataFrames locally; raw events are never dumped unfiltered to the LLM |
 
 ### TSQ, and why queries get repaired
 
@@ -212,26 +219,26 @@ agents:
 Model keys besides `provider`/`model`/`api_key_env`/`api_base`:
 `reasoning_effort` (`none`…`max`, model-dependent), `max_tokens` (omit to
 use the model's ceiling), `temperature` (omit for current models — reasoning
-models reject it and it is ignored for them with a warning), and `cache`
-(DSPy response cache, default off). Agents on a model that reasons natively
-run without a prompt-level chain-of-thought field, and all outputs use the
-provider's structured-output mode.
+models reject it and it is ignored for them with a warning), and
+`fallback_models` (ordered failover chain backed by a process-wide circuit
+breaker). Structured calls use each provider's native JSON-schema mode, and
+agentic loops use native parallel tool calling with prompt-caching breakpoints.
 
 ### Investigation tuning
 
 ```yaml
 investigation:
-  max_iterations: 8          # How many question→assess cycles before stopping
+  max_iterations: 8          # Max Lead Investigator worker dispatch batches
+  max_total_queries: 80      # Hard cap on total queries across the run
   max_total_tokens: 0        # Optional LLM token cap (0 = off); stops and reports when hit
   max_cost_usd: 0            # Optional LLM cost cap in USD (0 = off)
-  max_results_per_query: 500 # Events fetched per search query
-  max_sub_questions: 6       # Sub-questions produced per decomposition pass
-  max_followup_questions: 3  # Follow-up questions generated per gap assessment
+  worker_max_parallel: 4     # Concurrent sub-question workers per batch (1 = sequential)
+  worker_max_turns: 12       # Max tool-calling turns per worker
+  worker_max_queries: 10     # Max search/aggregation calls per worker
+  worker_max_tokens: 150000  # Max LLM tokens per worker
+  worker_rows_per_search: 15 # Events shown per search result
   schema_max_fields: 50      # Fields to include in schema summary
   schema_top_values: 10      # Sample values fetched per field during discovery
-  sample_size: 10            # Representative events included in LLM context (diversity-sampled)
-  completeness_confidence_threshold: 0.7  # Minimum confidence required to stop iterating
-  min_evidence_length_for_context: 80     # Minimum evidence summary length before it's carried into next iteration
   hitl_timeout_seconds: 120  # How long to wait for an analyst response when --hitl is active
 ```
 
@@ -303,7 +310,7 @@ See [`.claude/docs/commands.md`](.claude/docs/commands.md) for the rest (`--quic
 For every investigation the tool:
 
 1. **Prints the report** — overview, per-sub-question investigation and details, with recommendations — or writes it as markdown, HTML or JSON with `--report` / `--output`.
-2. **Tags the cited events** — each finding's evidence gets a tag like `ai-inv-<slug>-<hash>` through the annotations API, marked as written by an agent (with `--no-save`, nothing is written). Ghost never stars events (the server reserves stars for people).
+2. **Tags the cited events** — each observed, grounded finding's cited events get tagged (`ai-inv-evidence`, `ai-inv-f1`, ...) through the annotations API, marked as written by an agent (`by_agent: true`; with `--no-save`, nothing is written). Agent starring (`__ts_star` -> `PUT .../star` with `by_agent: true`) is also supported via `annotate_events` / `ActionAgent`.
 3. **Links to the evidence** — every evidence reference carries a link that opens the matching events in the Timesketch UI, so analysts can independently verify the AI conclusions.
 4. **Records a run summary** locally in `last_jobs/<sketch_id>.json` under the data directory.
 
@@ -380,7 +387,7 @@ If a query is re-executed within the same session (same type, normalised query, 
 
 For **platform expert agents** that provide per-sub-question context, add a module under `agents/experts/` implementing the `PlatformExpert` protocol and decorate it with `@register`; the loop scores experts against each sub-question and asks the best match before query crafting.
 
-All agent LLM calls go through `self._use_lm()` — a context manager that activates the agent's configured model for the duration of the DSPy call.
+All agent LLM calls go through `self._use_lm()` — a context manager that activates the agent's configured model for the duration of the LLM call.
 
 ---
 
@@ -414,12 +421,10 @@ Or run `ghost-mcp --server https://timesketch.example.com` directly after `pip i
 ## Investigation quality features
 
 - **Confidence tiers.** Every `SubQuestionFinding` is classified as `key`, `supporting`, or `inconclusive` via `finding_tier()`. The CLI and reports group findings by tier so analysts see high-confidence results first.
-- **Entity-driven follow-ups.** Discovered entities (usernames, hostnames, IPs, process names) accumulate in `state.entities_discovered` across iterations. The follow-up generator uses temporal, causal, and blast-radius pivots on discovered entities.
-- **ATT&CK-aware decomposition.** Questions are classified into MITRE ATT&CK tactics; a kill-chain evidence checklist is built from available schema data to guide sub-question generation.
-- **Hypothesis tracking.** One hypothesis per ATT&CK tactic, updated every iteration. Contradicted hypotheses are marked but retained. Displayed in the CLI and the reports.
+- **Parallel native tool-calling workers.** The Lead Investigator dispatches up to `worker_max_parallel` (default 4) independent sub-question workers concurrently per batch. Each worker can issue multiple parallel tool calls per turn (`search`, `aggregate`, `field_stats`, `fetch_events`, `coverage`, `recall_templates`, `prior_queries`, `record_finding`, `note_lead`) with strict turn, query, and token caps.
+- **Per-sub-question hypothesis tracking.** Every dispatched sub-question carries a falsifiable `Hypothesis` that resolves to `PROVED`, `DISPROVED`, or `INCONCLUSIVE` from the worker's settled finding and drives the deterministic report body.
+- **Entity-driven pivoting.** Discovered entities (usernames, hostnames, IPs, process names, hashes) accumulate in `state.identity_map` and `state.entities_discovered`, allowing the Lead Investigator to dispatch targeted follow-up workers with `derived_from` lineage links.
+- **Judicial verification & bounded remediation.** Before reporting, `VerifierAgent` audits every finding against its cited events, attempted queries, and coverage checks (`GROUNDED` / `UNSUPPORTED` / `CONTRADICTED`), reruns flagged sub-questions up to `max_remediation_rounds`, and demotes unresolved findings.
 - **Query template library.** Proven forensic query templates (hand-written, plus imported Sigma and LOLDrivers rules as neutral filters) recalled by keyword and MITRE technique match, filtered by the sketch's data types.
-- **Mid-iteration correlation.** When ≥3 new findings accumulate, cross-finding correlation runs automatically without waiting for the iteration boundary.
-- **Follow-up dedup without an LLM call.** A follow-up with the same intent and entities as a planned question is dropped; entity-less ones are dropped at keyword Jaccard ≥ 0.6.
-- **Structured negative findings.** When a query returns nothing, the finding records `attempted_queries` and a `data_gap_notes` explanation that distinguishes "data type not ingested" from "query too narrow" — the schema is consulted locally before declaring a gap.
-- **Agentic sub-question worker.** Each sub-question runs a tool-using worker (search, aggregate, coverage, record_finding) with turn, query and token caps. Findings cite the events they rest on, and only cited events are tagged in Timesketch.
-- **Direct actions.** `run_request()` classifies input via `ClassifyRequest`; short mutation commands ("label these events as phishing", "create a view for X") route to `ActionAgent` instead of the full investigation loop. Labels are stored as tags; a "view" is an events-page link.
+- **Structured negative findings & anti-forensics gating.** Absence claims require `coverage()` verification of the relevant data types; if an anti-forensics signal (log clear, logging gap) overlaps the host/window, negative findings are automatically caveated or downgraded.
+- **Direct actions & quick answers.** `run_request()` classifies input via `ClassifyRequest`: short mutation commands route to `ActionAgent`, single-fact timeline lookups route to `QuickAnswerAgent`, and multi-step forensic questions route to the Lead Investigator.

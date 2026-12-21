@@ -2,18 +2,20 @@
 
 ```
 ghost_investigator/
-├── config.py              # YAML → InvestigatorConfig; builds dspy.LM per agent
-├── sigs/                  # DSPy Signatures + Pydantic output models (query, decomposition, assessment, report, ...)
+├── config.py              # YAML → InvestigatorConfig; builds LLMClient per agent
+├── llm_runtime.py         # Thin native multi-provider HTTP client, parallel tool loop, PromptSpec, StructuredCaller
+├── mcp_server.py          # Zero-dependency JSON-RPC 2.0 stdio MCP server (ghost-mcp)
+├── sigs/                  # PromptSpec schemas + Pydantic output models (query, decomposition, assessment, report, ...)
 ├── forensic_knowledge.py  # _DATA_TYPE_MAP, TACTIC_TO_ARTEFACTS, QueryTemplateLibrary, PlaybookLibrary
 ├── sketch_tools.py        # SketchTools: backend-neutral query dispatch, in-run dedup, session cache, evidence tagging
 ├── base_agent.py          # Abstract BaseInvestigatorAgent with _use_lm() context manager
 ├── manager.py             # AgentManager registry & factory (register/instantiate agents)
-├── module_factory.py      # Centralized DSPy module creation; CoT only for non-reasoning models
+├── module_factory.py      # Centralized StructuredCaller creation and optional response caching
 ├── model_fallback.py      # Fallback chain for model entries with fallback_models, process-wide circuit breaker
 ├── hints.py               # Analyst hints: hints.txt in the session dir, read at each iteration boundary
 ├── side_question.py       # --ask: one LLM call over the latest saved run state (read-only)
 ├── model_traits.py        # Per-model request shaping (sampling params, native reasoning, token floor)
-├── adapters.py            # Structured-output JSON adapter: portable schema + bound repair
+├── adapters.py            # Portable JSON-schema sanitization (strip_unsupported_keywords) + bound repair (repair_bounds)
 ├── usage.py               # Per-call token/cost/latency accounting, tagged by graph node + signature
 ├── untrusted.py           # Untrusted-content boundary: per-line marking + prompt clause (see threat_model.md)
 ├── llm_calls.py           # Opt-in JSONL capture of every LLM call (--record-llm-calls; on in evals)
@@ -21,11 +23,12 @@ ghost_investigator/
 ├── lineage.py             # Follow-up lineage: (intent, entities) dedup and finding chains
 ├── ioc_pivots.py          # Searches discovered IOCs in other sources after a strong finding
 ├── learning.py            # Records outcomes and profiles in forensic memory after a run
-├── agentic/               # Sub-question runner: tool-using worker with cited findings
-│   ├── toolbox.py         #   Worker tools over the SearchBackend: search, aggregate, field_stats, fetch_events, coverage, recall_templates, record_finding, note_lead
-│   └── worker.py          #   dspy.ReAct worker (native tool calling), finding merge, hypothesis resolution
+├── agentic/               # Lead Investigator planner + parallel tool-using sub-question workers
+│   ├── planner.py         #   Lead Investigator native tool-calling loop, parallel batch dispatch, mandatory exit gates
+│   ├── toolbox.py         #   Worker tools over SearchBackend: search, aggregate, field_stats, fetch_events, coverage, recall_templates, prior_queries, record_finding, note_lead
+│   └── worker.py          #   Thread-safe AgenticSubQuestionRunner (execute/commit), finding merge, settlement, hypothesis resolution
 ├── pipeline.py            # run_investigation(), make_tools() — top-level programmatic entry points
-├── graph/                 # Burr investigation graph: state, nodes, edges, iteration, HITL, OpenRelik steps
+├── graph/                 # Shared state models (GraphState, RunContext) and pure step functions (nodes.py, _helpers.py, openrelik_dispatch.py)
 ├── cli/                   # ghost CLI (click)
 │   ├── main.py            # Click entry point, --report dispatch + deprecation aliases
 │   ├── runner.py          # Single-question dispatch, _dispatch_formats() loop
@@ -42,9 +45,7 @@ ghost_investigator/
 ├── paths.py               # Platform-aware data directory paths
 ├── text_utils.py          # keyword_similarity() for follow-up dedup
 ├── platform_detection.py  # Platform keyword sets, regex builders, detect_platform/detect_all_platforms
-├── correlation.py         # Mid-iteration and end-of-iteration finding correlation
 ├── hypothesis_tracker.py  # Per-sub-question Hypothesis lifecycle: init from plan, resolve per finding, aggregate
-├── analyst_feedback.py    # HITL gating: ShouldAskHuman, analyst consultation, guidance summarisation
 ├── audit.py               # Structured JSONL audit logging with investigation context correlation
 ├── logging_config.py      # InvestigationContext singleton, StructuredFormatter, InvestigationFilter
 ├── investigator_config.yaml  # Default config — copy and customise
@@ -57,7 +58,6 @@ ghost_investigator/
 │   └── linux_artifacts.yaml       # Linux forensic artefact reference
 │
 ├── agents/
-│   ├── investigator_agent.py  # ATT&CK-aware decomposition, gap assessment, strategic follow-up with LLM dedup
 │   ├── schema_explorer.py     # Backend schema description (a few TSQ pipe queries) → SchemaSummary
 │   ├── query_expert.py        # Crafts QuerySpec; cardinality hints; validate_query_spec w/ fuzzy match, range/regex/tag support
 │   ├── reporter.py            # Compiles SubQuestionFindings → InvestigationReport (three sections)

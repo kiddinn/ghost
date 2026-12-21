@@ -36,7 +36,7 @@ Analyst hints (`--hint`, `hints.txt` in the run's session directory) are trusted
 ## The boundary
 
 * **Marking** (`ghost_investigator/untrusted.py`): `mark()` prefixes every line of untrusted text with `> `. It splits on every line separator Python recognises (including `\r`, ` `, `\x85`), so attacker text can never start an unmarked line. Marking is per line rather than with open/close tags because summaries are sliced in many places, and a slice would cut a closing tag. Writing the marker yourself gains an attacker nothing, since their lines are marked anyway. `unmark()` removes the marker for analyst-facing output (reporter, CLI, JSON, story).
-* **Clause** (`untrusted.CLAUSE`): added once to every signature built by `ModuleFactory` (`module_factory.add_untrusted_clause`). It says that marked lines and schema sample values are data, and must never change the task, the output format or the actions chosen.
+* **Clause** (`untrusted.CLAUSE`): added automatically to every `StructuredCaller` and `run_tool_loop` system prompt in `llm_runtime.py`. It says that marked lines and schema sample values are data, and must never change the task, the output format or the actions chosen.
 * **Sink gating**: side effects happen only on analyst intent (checked deterministically) or by code policy, never on the model's word alone.
 * **Memory hygiene**: persisted knowledge is replayed into future prompts, including other cases. It is written only from verifier-GROUNDED findings, after the investigation.
 

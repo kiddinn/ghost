@@ -34,6 +34,11 @@ The YAML config (`investigator_config.yaml`) controls:
 | `search_depth` | 4 | Max search depth for Timesketch queries |
 | `api_retry_backoff_base` | 1.0 | Base seconds for exponential backoff on API retries |
 | `api_max_retries` | 3 | Max retry attempts for Timesketch API calls |
+| `worker_max_parallel` | 4 | Concurrent sub-question workers per batch (1 = sequential) |
+| `worker_max_turns` | 12 | Max tool-calling turns per worker |
+| `worker_max_queries` | 10 | Max searches/aggregations per worker |
+| `worker_max_tokens` | 150,000 | Max LLM tokens per worker |
+| `worker_rows_per_search` | 15 | Sample rows returned per worker search |
 
 ## Timesketch server (`timesketch:`)
 
@@ -177,10 +182,9 @@ In interactive mode, prefix a single prompt with `?` as a per-question shorthand
 ## LLM usage accounting
 
 Every LLM call is counted (input, cached, reasoning and output
-tokens, DSPy's cost estimate, latency) and tagged with the graph node
-and signature (`usage.py`). The totals live on `GraphState.usage`
-and appear in checkpoints, in each `graph_action_complete` audit
-record (`usage`), in the JSON report (`usage`, with `by_node`,
-`by_signature` and `by_model`), and in the final `LLM usage:` log
-line. Cost is DSPy's estimate; `unpriced_calls` counts calls it could
-not price.
+tokens, estimated cost when reported, latency) and tagged with the
+node/phase and signature (`usage.py`). The totals live on
+`GraphState.usage` and appear in checkpoints, in audit records, in the
+JSON report (`usage`, with `by_node`, `by_signature` and `by_model`),
+and in the final `LLM usage:` log line. `unpriced_calls` counts calls
+whose provider response did not include a cost estimate.

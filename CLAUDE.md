@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Ghost** (formerly Timesketch Investigator) is an AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). It uses DSPy for LLM orchestration and talks to the rewritten Timesketch server (FastAPI + ClickHouse) over its REST API, writing queries in TSQ. All datastore code lives in `ghost_investigator/backends/timesketch/`; the port is recorded in `plans/new_timesketch_backend_v1.md` (pinned upstream commit, API facts, TSQ traps).
+**Ghost** (formerly Timesketch Investigator) is an AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). It uses a thin native multi-provider LLM runtime (`ghost_investigator/llm_runtime.py`) for parallel tool calling and Pydantic structured outputs, exposes a stdio MCP server (`ghost-mcp`), and talks to the rewritten Timesketch server (FastAPI + ClickHouse) over its REST API, writing queries in TSQ. All datastore code lives in `ghost_investigator/backends/timesketch/`; the port is recorded in `plans/new_timesketch_backend_v1.md` (pinned upstream commit, API facts, TSQ traps).
 
 ## Licensing constraint (hard rule)
 
@@ -16,7 +16,7 @@ Detailed reference docs live under `.claude/docs/`. Read the file for the topic 
 
 - [.claude/docs/commands.md](.claude/docs/commands.md) — install, CLI flags, JSON output, resume, HITL, Sigma import, pytest, virtualenv
 - [.claude/docs/architecture.md](.claude/docs/architecture.md) — directory tree and per-module responsibilities
-- [.claude/docs/investigation_loop.md](.claude/docs/investigation_loop.md) — 12-step orchestrator loop (schema → decompose → query → assess → follow-up → report)
+- [.claude/docs/investigation_loop.md](.claude/docs/investigation_loop.md) — Planner–Worker investigation loop (schema → Lead Investigator + parallel workers → verify → report)
 - [.claude/docs/design_decisions.md](.claude/docs/design_decisions.md) — invariants and rationale (raw-events-never-leave, two-phase queries, hypothesis tracking, ATT&CK-aware decomposition, memory tiers, HITL gating, etc.)
 - [.claude/docs/configuration.md](.claude/docs/configuration.md) — YAML config knobs, persistent SQLite paths, programmatic API
 - [.claude/docs/openrelik.md](.claude/docs/openrelik.md) — OpenRelik integration: prerequisites, HITL gates, cli_spec future-proofing pattern, failure modes
