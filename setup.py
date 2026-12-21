@@ -53,6 +53,7 @@ setup(
     entry_points={
         'console_scripts': [
             'ghost=ghost_investigator.cli:main',
+            'ghost-mcp=ghost_investigator.mcp_server:main',
         ],
     },
     python_requires='>=3.10',

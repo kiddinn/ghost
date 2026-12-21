@@ -112,6 +112,12 @@ GHOST_TSQ_SERVER=/path/to/timesketch/server GHOST_TSQ_PYTHON=/path/to/py314/bin/
     pytest tests/test_tsq_upstream.py
 ```
 
+**Run Ghost as an MCP stdio server (for Antigravity, Claude Code, Cursor, etc.):**
+```bash
+TIMESKETCH_SERVER_URL=https://ts.example TIMESKETCH_API_KEY=... ghost-mcp
+```
+Exposes 10 guarded DFIR tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`) over newline-delimited JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement.
+
 **Run a specific test file** (no test runner config present -- use pytest directly):
 ```bash
 pytest path/to/test_file.py
