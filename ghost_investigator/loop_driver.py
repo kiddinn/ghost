@@ -29,6 +29,8 @@ use a fake-deps double instead of standing up a full
 orchestrator.
 """
 
+import concurrent.futures
+import contextvars
 import logging
 from typing import TYPE_CHECKING, Protocol
 
@@ -428,6 +430,44 @@ class LoopDriver:
     def __init__(self, deps: LoopDriverDeps) -> None:
         self._deps = deps
 
+    def _after_sub_question(
+        self,
+        state: 'InvestigationState',
+        queue: list['SubQuestion'],
+        queue_idx: int,
+        sub_q: 'SubQuestion',
+        active_human_query: 'HumanQueryFn | None',
+    ) -> None:
+        """Run main-thread post-finding hooks after one finding commits."""
+        deps = self._deps
+        finding = state.findings[-1]
+        deps._notify_fn('sub_question_done', {
+            'question': sub_q.question,
+            'status': finding.status.value,
+            'event_count': sum(
+                r.event_count
+                for r in finding.evidence_refs
+            ),
+        })
+        enrich_hook = getattr(
+            deps, '_enrich_finding_with_openrelik', None,
+        )
+        if enrich_hook is not None:
+            enrich_hook(state, finding)
+        if finding.status == FindingStatus.ANSWERED:
+            deps._promote_related(queue, queue_idx, finding)
+            if finding.confidence >= 0.7:
+                deps._refresh_discovered_entities(state)
+                deps._run_ioc_pivots(state, finding)
+            if (
+                active_human_query
+                and finding.confidence >= 0.7
+            ):
+                deps._maybe_consult_post_finding(
+                    state, finding,
+                )
+        deps._maybe_correlate_mid_iteration(state)
+
     def step(
         self,
         state: 'InvestigationState',
@@ -459,86 +499,108 @@ class LoopDriver:
         })
 
         queue = sorted(pending, key=lambda sq: sq.priority)
+        max_parallel = max(
+            1,
+            int(getattr(deps._config.investigation, 'worker_max_parallel', 1)
+                or 1),
+        )
+        can_parallel = (
+            max_parallel > 1
+            and callable(getattr(deps, '_execute_sub_question', None))
+            and callable(getattr(deps, '_commit_sub_question', None))
+            and (
+                not callable(getattr(deps, '_can_parallelize_sub_questions',
+                                     None))
+                or deps._can_parallelize_sub_questions()
+            )
+        )
         sq_idx = 0
 
         while sq_idx < len(queue):
-            sub_q = queue[sq_idx]
+            batch_end = sq_idx + 1
+            if can_parallel:
+                tier_priority = queue[sq_idx].priority
+                while (
+                    batch_end < len(queue)
+                    and batch_end - sq_idx < max_parallel
+                    and queue[batch_end].priority == tier_priority
+                ):
+                    batch_end += 1
 
-            if deps._should_skip_sub_question(
-                sub_q, state, iteration_start_idx,
-            ):
-                notify('sub_question_skipped', {
+            runnable: list[tuple[int, 'SubQuestion']] = []
+            for idx in range(sq_idx, batch_end):
+                sub_q = queue[idx]
+                if deps._should_skip_sub_question(
+                    sub_q, state, iteration_start_idx,
+                ):
+                    notify('sub_question_skipped', {
+                        'question': sub_q.question,
+                    })
+                    state.add_finding(
+                        SubQuestionFinding(
+                            sub_question=sub_q.question,
+                            status=FindingStatus.UNANSWERED,
+                            evidence_summary=(
+                                'Skipped: a closely related '
+                                'sub-question already returned '
+                                'no data.'
+                            ),
+                            confidence=0.0,
+                            confidence_explanation=(
+                                'Skipped based on keyword '
+                                'overlap with a prior '
+                                'UNANSWERED finding.'
+                            ),
+                        ),
+                    )
+                    continue
+                runnable.append((idx, sub_q))
+
+            if len(runnable) > 1:
+                for _, sub_q in runnable:
+                    notify('sub_question_start', {
+                        'question': sub_q.question,
+                    })
+                with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=len(runnable),
+                ) as pool:
+                    futures = [
+                        (
+                            idx,
+                            sub_q,
+                            pool.submit(
+                                contextvars.copy_context().run,
+                                deps._execute_sub_question,
+                                state,
+                                sub_q,
+                                fields_json,
+                            ),
+                        )
+                        for idx, sub_q in runnable
+                    ]
+                    outcomes = [
+                        (idx, sub_q, fut.result())
+                        for idx, sub_q, fut in futures
+                    ]
+                for idx, sub_q, outcome in outcomes:
+                    deps._commit_sub_question(state, sub_q, outcome)
+                    self._after_sub_question(
+                        state, queue, batch_end - 1, sub_q,
+                        active_human_query,
+                    )
+            elif len(runnable) == 1:
+                idx, sub_q = runnable[0]
+                notify('sub_question_start', {
                     'question': sub_q.question,
                 })
-                state.add_finding(
-                    SubQuestionFinding(
-                        sub_question=sub_q.question,
-                        status=FindingStatus.UNANSWERED,
-                        evidence_summary=(
-                            'Skipped: a closely related '
-                            'sub-question already returned '
-                            'no data.'
-                        ),
-                        confidence=0.0,
-                        confidence_explanation=(
-                            'Skipped based on keyword '
-                            'overlap with a prior '
-                            'UNANSWERED finding.'
-                        ),
-                    ),
+                deps._investigate_sub_question(
+                    state, sub_q, fields_json=fields_json,
                 )
-                sq_idx += 1
-                continue
+                self._after_sub_question(
+                    state, queue, idx, sub_q, active_human_query,
+                )
 
-            notify('sub_question_start', {
-                'question': sub_q.question,
-            })
-            deps._investigate_sub_question(
-                state, sub_q, fields_json=fields_json,
-            )
-            finding = state.findings[-1]
-            notify('sub_question_done', {
-                'question': sub_q.question,
-                'status': finding.status.value,
-                'event_count': sum(
-                    r.event_count
-                    for r in finding.evidence_refs
-                ),
-            })
-
-            # Step 10c: enrichment runs after the finding is
-            # recorded so the dispatcher sees finalised
-            # evidence_summary / evidence_refs. Mutates
-            # ``finding.pending_analysis`` for expensive analyses;
-            # cheap/medium results land in a deps-side buffer the
-            # ``iteration_step`` wrapper drains.
-            enrich_hook = getattr(
-                deps, '_enrich_finding_with_openrelik', None,
-            )
-            if enrich_hook is not None:
-                enrich_hook(state, finding)
-
-            if finding.status == FindingStatus.ANSWERED:
-                deps._promote_related(queue, sq_idx, finding)
-                if finding.confidence >= 0.7:
-                    deps._refresh_discovered_entities(state)
-                    deps._run_ioc_pivots(state, finding)
-                if (
-                    active_human_query
-                    and finding.confidence >= 0.7
-                ):
-                    deps._maybe_consult_post_finding(
-                        state, finding,
-                    )
-
-            deps._maybe_correlate_mid_iteration(state)
-
-            # TODO: re-add the mid-iteration early-exit gate using
-            # hypothesis-coverage (Step 6 of the per-sub-question
-            # refactor); until then, assess() is the sole completion
-            # judge.
-
-            sq_idx += 1
+            sq_idx = batch_end
 
         new_findings_count = (
             len(state.findings) - iteration_start_idx

@@ -211,6 +211,32 @@ class LoopDriverAdapter:
             )
         runner.run(state, sub_q, fields_json)
 
+    def _can_parallelize_sub_questions(self) -> bool:
+        runner = self._ctx.sub_question_runner
+        return (
+            runner is not None
+            and callable(getattr(runner, 'execute', None))
+            and callable(getattr(runner, 'commit', None))
+        )
+
+    def _execute_sub_question(
+        self,
+        state: 'InvestigationState',
+        sub_q: 'SubQuestion',
+        fields_json: str = '',
+    ) -> object:
+        runner = self._ctx.sub_question_runner
+        return runner.execute(state, sub_q, fields_json)
+
+    def _commit_sub_question(
+        self,
+        state: 'InvestigationState',
+        sub_q: 'SubQuestion',
+        outcome: object,
+    ) -> None:
+        runner = self._ctx.sub_question_runner
+        runner.commit(state, sub_q, outcome)
+
     def _promote_related(
         self,
         queue: list,

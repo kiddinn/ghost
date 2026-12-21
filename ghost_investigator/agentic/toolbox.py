@@ -26,6 +26,7 @@ from __future__ import annotations
 import dataclasses
 import difflib
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -139,6 +140,7 @@ class WorkerToolbox:
         schema_data_types: list[str] | None = None,
         caps: Caps | None = None,
         run_log: list[dict] | None = None,
+        run_log_lock: threading.Lock | None = None,
         sub_question: str = '',
     ):
         self._backend = backend
@@ -155,6 +157,7 @@ class WorkerToolbox:
         self.query_log: list[dict] = []
         self.recalled_templates: list[Any] = []
         self._run_log = run_log if run_log is not None else []
+        self._run_log_lock = run_log_lock or threading.Lock()
         self._sub_question = sub_question
         self.recheck_requested = False
         self.absence_refused = False
@@ -193,7 +196,8 @@ class WorkerToolbox:
 
     def _log(self, entry: dict) -> None:
         self.query_log.append(entry)
-        self._run_log.append({**entry, 'sub_question': self._sub_question})
+        with self._run_log_lock:
+            self._run_log.append({**entry, 'sub_question': self._sub_question})
 
     def _zero_hit_searches(self) -> int:
         return len({
@@ -665,8 +669,10 @@ class WorkerToolbox:
             Up to 15 entries: query, hit count, first result.
         """
         words = [w for w in str(text or '').lower().split() if len(w) > 2]
+        with self._run_log_lock:
+            snapshot = list(self._run_log)
         entries = [
-            e for e in self._run_log
+            e for e in snapshot
             if not words or any(
                 w in (e.get('query', '') + ' ' + e.get('sub_question', ''))
                 .lower() for w in words)

@@ -114,6 +114,9 @@ class InvestigationConfig:
     worker_max_queries: int = 10
     worker_max_tokens: int = 150_000
     worker_rows_per_search: int = 15
+    # Max sub-question workers run concurrently within a priority
+    # tier (1 = strictly sequential).
+    worker_max_parallel: int = 4
 
 
 @dataclasses.dataclass

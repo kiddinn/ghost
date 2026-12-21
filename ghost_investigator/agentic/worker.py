@@ -23,7 +23,9 @@ resolves the hypothesis. Drop-in for ``SubQuestionRunner``: same
 
 from __future__ import annotations
 
+import dataclasses
 import logging
+import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -242,6 +244,16 @@ def merge_findings(
     )
 
 
+@dataclasses.dataclass
+class WorkerOutcome:
+    """Thread-safe result of ``AgenticSubQuestionRunner.execute``."""
+
+    finding: SubQuestionFinding
+    box: toolbox.WorkerToolbox
+    termination: str
+    tokens: int
+
+
 class AgenticSubQuestionRunner:
     """Runs one tool-using worker per sub-question.
 
@@ -280,6 +292,7 @@ class AgenticSubQuestionRunner:
         self._fields_builder = fields_builder
         # The investigation's query log (6e). One runner per run.
         self._run_log: list[dict] = []
+        self._run_log_lock = threading.Lock()
         self._react_factory = react_factory or self._default_react
         self._adapter = dspy.ChatAdapter(use_native_function_calling=True)
 
@@ -364,13 +377,18 @@ class AgenticSubQuestionRunner:
             rows_per_search=inv.worker_rows_per_search,
         )
 
-    def run(
+    def execute(
         self,
         state: 'GraphState',
         sub_q: 'SubQuestion',
         fields_json: str = '',
-    ) -> None:
-        """Investigate ``sub_q`` and append its finding to ``state``."""
+    ) -> WorkerOutcome:
+        """Run the worker for ``sub_q`` without mutating ``state``.
+
+        Safe to invoke concurrently across worker threads; call
+        :meth:`commit` on the main thread to fold the outcome into
+        ``state`` in deterministic order.
+        """
         logger.info('Investigating (agentic): %r', sub_q.question)
         schema = state.schema
         if not fields_json and schema is not None and self._fields_builder:
@@ -385,6 +403,7 @@ class AgenticSubQuestionRunner:
                                    or []),
             caps=self._caps(),
             run_log=self._run_log,
+            run_log_lock=self._run_log_lock,
             sub_question=sub_q.question,
         )
         worker = self._react_factory(box.tools())
@@ -425,6 +444,19 @@ class AgenticSubQuestionRunner:
         finding = apply_tampering_gate(
             finding, state, self._config.anti_forensics,
         )
+        return WorkerOutcome(
+            finding=finding, box=box, termination=termination, tokens=tokens,
+        )
+
+    def commit(
+        self,
+        state: 'GraphState',
+        sub_q: 'SubQuestion',
+        outcome: WorkerOutcome,
+    ) -> SubQuestionFinding:
+        """Fold a completed ``WorkerOutcome`` into ``state`` (main thread)."""
+        finding = outcome.finding
+        box = outcome.box
         for entry in box.query_log:
             state.record_query({
                 'sub_question': sub_q.question,
@@ -442,9 +474,9 @@ class AgenticSubQuestionRunner:
             'agentic_worker', 'sub_question_worker',
             {'sub_question': sub_q.question[:100]},
             {
-                'termination': termination,
+                'termination': outcome.termination,
                 'queries': box.queries,
-                'tokens': tokens,
+                'tokens': outcome.tokens,
                 'recorded_findings': len(box.findings),
                 'status': finding.status.value,
                 'basis': finding.basis.value,
@@ -455,6 +487,17 @@ class AgenticSubQuestionRunner:
             },
         )
         self._resolve_hypothesis(state, sub_q, finding)
+        return finding
+
+    def run(
+        self,
+        state: 'GraphState',
+        sub_q: 'SubQuestion',
+        fields_json: str = '',
+    ) -> None:
+        """Investigate ``sub_q`` and append its finding to ``state``."""
+        outcome = self.execute(state, sub_q, fields_json)
+        self.commit(state, sub_q, outcome)
 
     def _build_finding(
         self,

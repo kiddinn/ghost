@@ -23,6 +23,7 @@ token from ``/auth/refresh`` and retries once with
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from typing import Any
 from urllib.parse import quote
@@ -91,6 +92,7 @@ class Client:
         self.api_url = self.server_url + '/api/v1'
         self._session = session or requests.Session()
         self._session.headers[REFRESH_HEADER] = api_key
+        self._auth_lock = threading.Lock()
         self._timeout = timeout
         self._max_retries = max_retries
         self._backoff = backoff
@@ -110,9 +112,10 @@ class Client:
             base.BackendError: When the server cannot be reached.
         """
         url = self.api_url + path
+        token_before = self._session.headers.get(ACCESS_HEADER)
         response = self._send(method, url, params=params, json=json)
         if response.status_code == 401:
-            self._refresh()
+            self._refresh(previous_token=token_before)
             response = self._send(method, url, params=params, json=json)
         if response.status_code >= 400:
             raise _error(response)
@@ -147,14 +150,18 @@ class Client:
                        reason, wait)
         time.sleep(wait)
 
-    def _refresh(self) -> None:
-        response = self._send('GET', self.server_url + '/auth/refresh')
-        token = None
-        if response.status_code < 400:
-            token = (response.json() or {}).get('new_access_token')
-        if not token:
-            raise AuthError(401, 'Timesketch API key rejected or expired')
-        self._session.headers[ACCESS_HEADER] = token
+    def _refresh(self, previous_token: str | None = None) -> None:
+        with self._auth_lock:
+            current = self._session.headers.get(ACCESS_HEADER)
+            if current and current != previous_token:
+                return
+            response = self._send('GET', self.server_url + '/auth/refresh')
+            token = None
+            if response.status_code < 400:
+                token = (response.json() or {}).get('new_access_token')
+            if not token:
+                raise AuthError(401, 'Timesketch API key rejected or expired')
+            self._session.headers[ACCESS_HEADER] = token
 
     # -- sketches -----------------------------------------------------
 

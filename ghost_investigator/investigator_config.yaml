@@ -106,6 +106,7 @@ investigation:
   worker_max_turns: 12        # Agentic worker: tool-call turns per sub-question
   worker_max_queries: 10      # Agentic worker: searches/aggregations per sub-question
   worker_max_tokens: 150000   # Agentic worker: LLM tokens per sub-question
+  worker_max_parallel: 4      # Concurrent sub-question workers per priority tier (1 = sequential)
   worker_rows_per_search: 15  # Agentic worker: events shown per search result
 
 

@@ -34,6 +34,7 @@ becomes ``NotImplementedError`` so the same notice applies.
 from __future__ import annotations
 
 import logging
+import threading
 from urllib.parse import urlencode
 
 import pandas as pd
@@ -92,6 +93,7 @@ class TimesketchBackend:
             max_result_window=10000,
         )
         self._fields: list[str] | None = None
+        self._fields_lock = threading.Lock()
         self._annotations = True
 
     @property
@@ -107,7 +109,9 @@ class TimesketchBackend:
     def known_fields(self) -> list[str]:
         """Attribute names present in the sketch (cached)."""
         if self._fields is None:
-            self._fields = self._client.fields(self.sketch_id)
+            with self._fields_lock:
+                if self._fields is None:
+                    self._fields = self._client.fields(self.sketch_id)
         return self._fields
 
     def describe_schema(self) -> dict:

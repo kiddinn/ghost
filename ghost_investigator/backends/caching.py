@@ -23,6 +23,7 @@ entry on every backend. Mutations pass straight through.
 from __future__ import annotations
 
 import dataclasses
+import threading
 
 import pandas as pd
 
@@ -37,6 +38,7 @@ class DedupingBackend:
         self._inner = inner
         self._seen: dict[tuple, base.SearchResult] = {}
         self._coverage: dict[tuple, base.Coverage] = {}
+        self._lock = threading.Lock()
         self.queries_deduplicated = 0
 
     def __getattr__(self, name: str):
@@ -85,20 +87,22 @@ class DedupingBackend:
     ) -> base.SearchResult:
         """Search, reusing an identical earlier search."""
         key = self.search_key(query, time_window, return_fields, limit)
-        seen = self._seen.get(key)
-        if seen is not None:
-            self.queries_deduplicated += 1
-            return dataclasses.replace(
-                seen, frame=seen.frame.copy(), refs=list(seen.refs),
-                reused=True,
-            )
+        with self._lock:
+            seen = self._seen.get(key)
+            if seen is not None:
+                self.queries_deduplicated += 1
+                return dataclasses.replace(
+                    seen, frame=seen.frame.copy(), refs=list(seen.refs),
+                    reused=True,
+                )
         result = self._inner.search(
             query, time_window=time_window, return_fields=return_fields,
             limit=limit,
         )
-        self._seen[key] = dataclasses.replace(
-            result, frame=result.frame.copy(), refs=list(result.refs),
-        )
+        with self._lock:
+            self._seen[key] = dataclasses.replace(
+                result, frame=result.frame.copy(), refs=list(result.refs),
+            )
         return result
 
     def aggregate(self, spec: base.AggregationSpec) -> pd.DataFrame:
@@ -111,22 +115,27 @@ class DedupingBackend:
     ) -> dict[str, base.Coverage]:
         """Coverage per data type, each answered once per window."""
         window = time_window.key() if time_window else ''
-        missing = [
-            d for d in dict.fromkeys(data_types)
-            if (d, window) not in self._coverage
-        ]
+        with self._lock:
+            missing = [
+                d for d in dict.fromkeys(data_types)
+                if (d, window) not in self._coverage
+            ]
         if missing:
-            for data_type, cov in self._inner.coverage(
-                    missing, time_window).items():
-                self._coverage[(data_type, window)] = cov
-        return {
-            d: self._coverage.get((d, window), base.Coverage(present=False))
-            for d in data_types
-        }
+            fetched = self._inner.coverage(missing, time_window)
+            with self._lock:
+                for data_type, cov in fetched.items():
+                    self._coverage[(data_type, window)] = cov
+        with self._lock:
+            return {
+                d: self._coverage.get(
+                    (d, window), base.Coverage(present=False))
+                for d in data_types
+            }
 
     def invalidate(self) -> None:
         """Forget cached searches (e.g. after tagging changes ``tag:``)."""
-        self._seen.clear()
+        with self._lock:
+            self._seen.clear()
 
     def tag_events(self, refs, tags) -> None:
         """Tag, then forget cached searches (tags are searchable)."""
