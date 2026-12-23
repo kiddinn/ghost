@@ -99,6 +99,20 @@ class TestProtocol:
         assert replies[0]['error']['code'] == -32700
         assert replies[1]['error']['code'] == -32601
 
+    def test_tool_exception_includes_type_name(self):
+        server, _ = _make_server()
+        reply = server.handle_message({
+            'jsonrpc': '2.0',
+            'id': 10,
+            'method': 'tools/call',
+            'params': {'name': 'tsq_search', 'arguments': {'sketch_id': fake.SKETCH}},
+        })
+        assert reply is not None
+        assert reply['result']['isError'] is True
+        text = reply['result']['content'][0]['text']
+        assert text.startswith('ValueError: ')
+        assert 'query is required' in text
+
 
 class TestForensicTools:
 

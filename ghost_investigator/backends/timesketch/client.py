@@ -121,7 +121,7 @@ class Client:
             raise _error(response)
         if response.status_code == 204 or not response.content:
             return None
-        return response.json()
+        return _json(response)
 
     def _send(self, method, url, **kwargs) -> requests.Response:
         for attempt in range(self._max_retries + 1):
@@ -158,7 +158,9 @@ class Client:
             response = self._send('GET', self.server_url + '/auth/refresh')
             token = None
             if response.status_code < 400:
-                token = (response.json() or {}).get('new_access_token')
+                payload = _json(response)
+                if isinstance(payload, dict):
+                    token = payload.get('new_access_token')
             if not token:
                 raise AuthError(401, 'Timesketch API key rejected or expired')
             self._session.headers[ACCESS_HEADER] = token
@@ -290,6 +292,22 @@ class Client:
 def _event_path(sketch_id: str, timeline_id: str, event_id: str) -> str:
     return '/sketches/{0:s}/events/{1:s}/{2:s}'.format(
         sketch_id, timeline_id, event_id)
+
+
+def _json(response: requests.Response) -> Any:
+    """Decode a JSON response body or raise ``BackendError`` with context."""
+    try:
+        return response.json()
+    except ValueError as exc:
+        ctype = (response.headers or {}).get('content-type') or 'unknown'
+        snippet = ' '.join((response.text or '').split())[:200]
+        url = getattr(response, 'url', '') or ''
+        raise base.BackendError(
+            'Timesketch returned non-JSON response '
+            '(HTTP {0:d} from {1:s}, content-type={2:s}): {3!r}'.format(
+                response.status_code, url, ctype, snippet,
+            )
+        ) from exc
 
 
 def _error(response: requests.Response) -> ApiError:

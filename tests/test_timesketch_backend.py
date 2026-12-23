@@ -77,6 +77,47 @@ class TestClient:
         assert dialect.describe_error(raised.value) == (
             'Missing closing parenthesis (characters 6-11).')
 
+    def test_non_json_response_raises_descriptive_backend_error(self):
+        class _HtmlResponse:
+            status_code = 200
+            url = 'https://ts.example/auth/refresh'
+            headers = {'content-type': 'text/html'}
+            content = b'<!doctype html><html><body>SPA</body></html>'
+            text = '<!doctype html><html><body>SPA</body></html>'
+
+            def json(self):
+                raise ValueError('Expecting value: line 1 column 1 (char 0)')
+
+        class _UnauthorizedResponse:
+            status_code = 401
+            url = 'https://ts.example/api/v1/sketches/AB12CD34EF/'
+            headers = {'content-type': 'application/json'}
+            content = b'{"detail":"Token is missing"}'
+            text = '{"detail":"Token is missing"}'
+
+        class _FakeSession:
+            def __init__(self):
+                self.headers = {}
+
+            def request(self, method, url, **kwargs):
+                del method, kwargs
+                if url.endswith('/auth/refresh'):
+                    return _HtmlResponse()
+                return _UnauthorizedResponse()
+
+        client = ts_client.Client(
+            'https://ts.example', fake.API_KEY,
+            session=_FakeSession(), backoff=0,
+        )
+        with pytest.raises(base.BackendError) as raised:
+            client.sketch(fake.SKETCH)
+        msg = str(raised.value)
+        assert 'non-JSON response' in msg
+        assert 'HTTP 200' in msg
+        assert '/auth/refresh' in msg
+        assert 'text/html' in msg
+        assert '<!doctype html>' in msg
+
 
 class TestSearch:
 

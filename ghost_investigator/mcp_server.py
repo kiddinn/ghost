@@ -620,8 +620,12 @@ class GhostMCPServer:
             except KeyError as exc:
                 return _error(msg_id, -32601, str(exc))
             except Exception as exc:  # pylint: disable=broad-except
+                logger.exception('MCP tool %s failed', tool_name)
                 return _result(msg_id, {
-                    'content': [{'type': 'text', 'text': str(exc)}],
+                    'content': [{
+                        'type': 'text',
+                        'text': '{0:s}: {1!s}'.format(type(exc).__name__, exc),
+                    }],
                     'isError': True,
                 })
         return _error(msg_id, -32601, 'Method not found: {0!s}'.format(method))
