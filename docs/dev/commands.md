@@ -112,6 +112,13 @@ GHOST_TSQ_SERVER=/path/to/timesketch/server GHOST_TSQ_PYTHON=/path/to/py314/bin/
     pytest tests/test_tsq_upstream.py
 ```
 
+**Install or validate the portable Antigravity plugin (`plugin/`):**
+```bash
+agy plugin validate --strict /path/to/ghost/plugin
+agy plugin install /path/to/ghost/plugin
+```
+Enable **Ghost Forensics** in Antigravity's Plugins UI and configure `GHOST_PYTHON`, `TIMESKETCH_SERVER_URL`, and `TIMESKETCH_API_KEY` via the prompted setup variables (see `plugin/README.md`).
+
 **Run Ghost as an MCP stdio server (for Antigravity, Claude Code, Cursor, etc.):**
 ```bash
 TIMESKETCH_SERVER_URL=https://ts.example TIMESKETCH_API_KEY=... ghost-mcp
@@ -142,7 +149,7 @@ pytest path/to/test_file.py::test_function_name
 **Activate virtualenv before running Python:** Something like (depending on where you
 store your virtualenv)  `source ~/tsenv/bin/activate`
 
-**Live-model evals** (real LLM calls against synthetic fixtures served by a fake Timesketch server that evaluates TSQ in memory; costs money — see `evals/` and `plans/model_modernization_v2.md`):
+**Live-model evals** (real LLM calls against synthetic fixtures served by a fake Timesketch server that evaluates TSQ in memory; costs money — see `evals/`):
 ```bash
 # Profiles live in evals/models.yaml; scenarios in evals/scenarios.py.
 python scripts/run_live_evals.py --profiles shipped-defaults --repeats 3

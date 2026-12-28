@@ -42,17 +42,19 @@ ghost --help
 
 Ghost talks to the rewritten Timesketch REST API (`/api/v1`) directly.
 
-1. Create an API key in the Timesketch web UI (your profile page).
+1. Create a `tak_...` API key in the Timesketch web UI (your profile page, or via `admin.py create-api-key` for local dev).
 2. Export the server URL and API key:
 
 ```bash
 export TIMESKETCH_SERVER_URL=https://timesketch.example.com
-export TIMESKETCH_API_KEY=...
+export TIMESKETCH_API_KEY=tak_...
 ```
 
 The server URL can also be passed via `--server` or set under
 `timesketch.server_url` in your YAML config. The API key is **only** read from
-`TIMESKETCH_API_KEY` (never from YAML config files).
+`TIMESKETCH_API_KEY` (never from YAML config files). Ghost sends `tak_...` keys
+and API JWTs via `Authorization: Bearer <token>`, with automatic fallback to
+legacy Timesketch/Timeclick refresh-token headers on older servers.
 
 The `--sketch-id` is the sketch's 10-character public ID — the segment after
 `/sketch/` in the sketch URL (e.g. `AB12CD34EF`).
@@ -188,10 +190,27 @@ automatically on first run.
 
 ---
 
-## Optional: MCP server (`ghost-mcp`)
+## Optional: Antigravity plugin & MCP server (`ghost-mcp`)
 
-To give an external AI agent (Antigravity, Claude Code, Cursor) direct access
-to Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`,
+### Antigravity plugin (recommended for Antigravity)
+
+The repository includes a portable Antigravity plugin under [`plugin/`](../plugin/README.md)
+with UI-configured variables (no hardcoded paths, URLs, or API keys):
+
+```bash
+agy plugin install /path/to/ghost/plugin
+```
+
+After installing, open **Plugins > Installed > Ghost Forensics** (or `/plugin`),
+enable the plugin, and fill in the setup prompts (`GHOST_PYTHON`,
+`TIMESKETCH_SERVER_URL`, and `TIMESKETCH_API_KEY`). See
+[ANTIGRAVITY.md](ANTIGRAVITY.md) for full configuration, usage examples, and
+troubleshooting.
+
+### Manual MCP client config (`ghost-mcp`)
+
+To give any MCP-compatible AI agent (Antigravity, Claude Code, Cursor) direct
+access to Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`,
 `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`,
 `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`), add
 the following to your MCP client configuration:
@@ -200,7 +219,7 @@ the following to your MCP client configuration:
 {
   "mcpServers": {
     "ghost-forensics": {
-      "command": "/path/to/tsenv/bin/python",
+      "command": "/path/to/ghost/.venv/bin/python",
       "args": ["-m", "ghost_investigator.mcp_server"],
       "env": {
         "TIMESKETCH_SERVER_URL": "https://timesketch.example.com",

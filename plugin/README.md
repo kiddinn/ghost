@@ -1,8 +1,10 @@
 # Ghost Forensics — Antigravity Plugin
 
-Packages Ghost's guarded forensic MCP server (`ghost-mcp`) and the `/investigate` batch investigation skill as a single portable Antigravity plugin.
+Packages Ghost's guarded forensic MCP server (`ghost-mcp`) and the `/investigate` skill as a single portable Antigravity plugin with UI-configured settings.
 
-## Prerequisites
+For the complete walkthrough (including example prompts, MCP vs `/investigate` workflows, report attribution, updates after `git pull`, and troubleshooting), see [`docs/ANTIGRAVITY.md`](../docs/ANTIGRAVITY.md).
+
+## 1. Prerequisites
 
 Install `ghost-investigator` in a Python 3.10+ virtual environment:
 
@@ -11,11 +13,13 @@ python3 -m venv /path/to/ghost/.venv
 /path/to/ghost/.venv/bin/pip install -e /path/to/ghost
 ```
 
-## Install
+## 2. Install
 
 ```bash
 agy plugin install /path/to/ghost/plugin
 ```
+
+## 3. Configure in Antigravity
 
 Because this plugin declares MCP configuration `variables`, it installs in a disabled state until you configure it in Antigravity:
 
@@ -27,7 +31,12 @@ Because this plugin declares MCP configuration `variables`, it installs in a dis
 
 No paths, URLs, or API keys are stored in the plugin files; Antigravity stores your configured values locally.
 
-## What's included
+## 4. Use
 
-- **MCP server (`ghost-forensics`)**: Exposes `describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, and `sketch_link`.
-- **Skill (`investigate`)**: Runs the autonomous multi-agent `ghost` CLI with `--json-output` and renders structured forensic findings inline in chat.
+- **Interactive MCP investigation**: Ask forensic questions directly in chat with your 10-character sketch ID (e.g. *"In sketch `AB12CD34EF`, was there a breach and what was the initial entry vector?"*). Antigravity uses the 10 guarded `ghost-forensics` MCP tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`).
+- **Batch CLI skill (`/investigate`)**: Run `/investigate --sketch AB12CD34EF Were there lateral movement events?` to invoke Ghost's autonomous Planner–Worker–Verifier loop via `ghost --json-output` and render structured findings inline. External reports (e.g. Google Docs, Markdown, PDF) automatically include `Prepared by Antigravity` next to `Toolchain`.
+
+## Updating after `git pull`
+
+- **Python changes**: Toggle **Ghost Forensics** off/on in Antigravity (or start a new session) to restart the MCP process.
+- **Plugin file changes (`plugin/`)**: Re-run `agy plugin install /path/to/ghost/plugin`.

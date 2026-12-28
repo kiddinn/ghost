@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents and contributors working with co
 
 ## Project Overview
 
-**Ghost** (formerly Timesketch Investigator) is an AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). It uses a thin native multi-provider LLM runtime (`ghost_investigator/llm_runtime.py`) for parallel tool calling and Pydantic structured outputs, exposes a stdio MCP server (`ghost-mcp`), and talks to the rewritten Timesketch server (FastAPI + ClickHouse) over its REST API, writing queries in TSQ. All datastore code lives in `ghost_investigator/backends/timesketch/`; the port is recorded in `plans/new_timesketch_backend_v1.md` (pinned upstream commit, API facts, TSQ traps).
+**Ghost** (formerly Timesketch Investigator) is an AI-powered multi-agent forensic investigation tool for [Timesketch](https://github.com/timesketch/timesketch). It uses a thin native multi-provider LLM runtime (`ghost_investigator/llm_runtime.py`) for parallel tool calling and Pydantic structured outputs, exposes a stdio MCP server (`ghost-mcp`) and portable Antigravity plugin (`plugin/`), and talks to the rewritten Timesketch server (FastAPI + ClickHouse) over its REST API, writing queries in TSQ. All datastore code lives in `ghost_investigator/backends/timesketch/`.
 
 ## Licensing constraint (hard rule)
 
@@ -23,3 +23,5 @@ Detailed reference docs live under `docs/dev/`. Read the file for the topic you 
 - [docs/dev/openrelik.md](docs/dev/openrelik.md) — OpenRelik integration: prerequisites, HITL gates, cli_spec future-proofing pattern, failure modes
 - [docs/dev/code_style.md](docs/dev/code_style.md) — Google Python style: naming, formatting, imports, docstrings, type annotations
 - [docs/dev/threat_model.md](docs/dev/threat_model.md) — prompt injection: untrusted inputs, side-effecting sinks, the `untrusted.mark` boundary, memory hygiene
+- [docs/ANTIGRAVITY.md](docs/ANTIGRAVITY.md) — full user guide for installing, configuring, using, updating, and troubleshooting the Antigravity plugin
+- [plugin/README.md](plugin/README.md) — portable Antigravity plugin quickstart and manifest overview

@@ -92,6 +92,7 @@ ghost_investigator/
 └── data/                    # Query templates, playbooks, artefact references (TSQ / neutral filters)
 
 evals/                       # Live-model evals over a fake Timesketch server that evaluates TSQ
+plugin/                      # Portable Antigravity plugin (MCP config with UI variables, logo, skill)
 .agents/skills/investigate/  # Cross-agent skill: shells out to ghost --json-output
 ```
 
@@ -165,7 +166,7 @@ export TIMESKETCH_SERVER_URL=https://timesketch.example.com
 export TIMESKETCH_API_KEY=...
 ```
 
-The server can also come from `--server` or `timesketch.server_url` in the config. The API key is only read from the environment, never from the config file. The sketch ID is the 10-character ID after `/sketch/` in the sketch's URL (e.g. `AB12CD34EF`).
+The server can also come from `--server` or `timesketch.server_url` in the config. The API key is only read from the environment, never from the config file. Ghost authenticates with `Authorization: Bearer <token>` (for `tak_...` API keys and API JWTs) and falls back to legacy Timesketch/Timeclick refresh-token headers for older servers. The sketch ID is the 10-character ID after `/sketch/` in the sketch's URL (e.g. `AB12CD34EF`).
 
 ---
 
@@ -393,15 +394,23 @@ All agent LLM calls go through `self._use_lm()` — a context manager that activ
 
 ## Agent & MCP integration (Antigravity, Claude Code, Cursor)
 
-Ghost can be used from coding/AI agents in two ways:
+Ghost can be used from coding/AI agents in three ways:
 
-1. **MCP stdio server (`ghost-mcp`)** — exposes Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`) directly over JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement. Register it in your MCP client config:
+1. **Antigravity plugin (`plugin/`)** — a portable, zero-hardcoded-config Antigravity plugin bundling the `ghost-forensics` MCP server, the `/investigate` skill, and the Ghost Forensics logo. Install it directly from this repository:
+
+```bash
+agy plugin install /path/to/ghost/plugin
+```
+
+Then enable **Ghost Forensics** in **Plugins > Installed** (or `/plugin`) and fill in the UI-prompted variables (`GHOST_PYTHON`, `TIMESKETCH_SERVER_URL`, `TIMESKETCH_API_KEY`). See [`docs/ANTIGRAVITY.md`](docs/ANTIGRAVITY.md) for the full installation, configuration, usage, and troubleshooting guide (and [`plugin/README.md`](plugin/README.md) for the quickstart).
+
+2. **MCP stdio server (`ghost-mcp`)** — exposes Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`) directly over JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement. Register it in your MCP client config:
 
 ```json
 {
   "mcpServers": {
     "ghost-forensics": {
-      "command": "/path/to/tsenv/bin/python",
+      "command": "/path/to/ghost/.venv/bin/python",
       "args": ["-m", "ghost_investigator.mcp_server"],
       "env": {
         "TIMESKETCH_SERVER_URL": "https://timesketch.example.com",
@@ -414,7 +423,7 @@ Ghost can be used from coding/AI agents in two ways:
 
 Or run `ghost-mcp --server https://timesketch.example.com` directly after `pip install -e .`.
 
-2. **Batch skill (`.agents/skills/investigate/SKILL.md`)** — in any Agent Skills–compatible harness (Antigravity, Claude Code, Codex, Cursor) you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
+3. **Batch skill (`.agents/skills/investigate/SKILL.md` or `plugin/skills/investigate/SKILL.md`)** — in any Agent Skills–compatible harness (Antigravity, Claude Code, Codex, Cursor) you can run `/investigate --sketch AB12CD34EF Were there lateral movement events?` and the skill shells out to `ghost --json-output`, parses the structured result, and renders findings directly in the conversation. Follow-up questions in the same session use `--resume` to carry over checkpointed state. HITL prompts are disabled in skill mode because Bash subshells have no TTY — the conversation itself is the human-in-the-loop channel.
 
 ---
 

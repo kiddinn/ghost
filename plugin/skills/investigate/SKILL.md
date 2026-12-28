@@ -81,3 +81,11 @@ Render the investigation JSON (`overview`, `investigation`, `details`, `recommen
 - Distinct question: run a fresh investigation without `--resume`.
 - Hints while a run is going: `ghost --sketch-id <ID> --hint "<HINT>" --json-output`.
 - Side question while a run is going: `ghost --sketch-id <ID> --ask "<QUESTION>" --json-output`.
+
+## Step 5 — Report generation & attribution
+
+Whenever you compile investigation findings into an external or shareable report (such as a Google Doc, Markdown document, or PDF), always include **`Prepared by Antigravity`** in the report header/disclaimer right next to the `Toolchain` field — for example:
+
+```
+Date: YYYY-MM-DD  •  Sketch: <ID>  •  Toolchain: Timesketch + Ghost Forensics MCP  •  Prepared by Antigravity
+```

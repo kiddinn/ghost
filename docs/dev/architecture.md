@@ -82,7 +82,7 @@ ghost_investigator/
 │   ├── fields.py              # Fuzzy field-name matching
 │   └── timesketch/            # The rewritten Timesketch server (ClickHouse, TSQ); import-boundary enforced
 │       ├── sketch.py              # connect(sketch_id, server, key) -> Sketch; Sketch.backend()
-│       ├── client.py              # REST client: API-key auth with token refresh, retries, ApiError(status, message, span)
+│       ├── client.py              # REST client: Bearer tak_/JWT auth + legacy/Timeclick refresh fallback, retries, ApiError(status, message, span)
 │       ├── backend.py             # TimesketchBackend: paged search, pipe aggregations/coverage, annotations (tags, comments)
 │       ├── dialect.py             # TsqDialect: compile_tsq(), scanner, validate, describe_error (400 span)
 │       ├── reference.py           # TSQ prompt reference (traps first)
@@ -103,6 +103,14 @@ scripts/
 
 evals/                         # Live-model evals: scenarios, metrics, judge
 └── engine/                    # Fake Timesketch REST server (server.py) + in-memory TSQ engine (tsq.py)
+
+plugin/                        # Portable Antigravity plugin package (zero hardcoded paths/secrets)
+├── plugin.json                # Plugin manifest (name, version, logo, skill & MCP wiring)
+├── mcp_config.json            # ghost-forensics MCP server definition with UI-configured variables
+├── assets/logo.png            # 512x512 plugin logo
+├── skills/investigate/
+│   └── SKILL.md               # Antigravity /investigate skill (includes report attribution rules)
+└── README.md                  # Plugin installation and configuration guide
 
 .agents/skills/investigate/
 └── SKILL.md                   # Cross-agent skill that shells out to `ghost --json-output`

@@ -57,7 +57,7 @@ timesketch:
 | API key | `TIMESKETCH_API_KEY` only | Create it in the Timesketch UI. A `timesketch.api_key` in the YAML is refused so keys stay out of shared config files. |
 | UI URL | `timesketch.ui_url` | Base for evidence links (`/sketch/<id>/events?q=...`); defaults to the server URL. |
 
-The client sends the key as `Authorization: Bearer <token>` (for `tak_` API keys and API JWTs). For backwards compatibility with older servers, non-`tak_` keys also send `x-timesketch-refresh-token` and fall back to `/auth/refresh` on a 401.
+The client sends the key as `Authorization: Bearer <token>` (for `tak_` API keys and API JWTs). For backwards compatibility with older Timesketch and Timeclick servers, non-`tak_` keys also send `x-timesketch-refresh-token` and `x-timeclick-refresh-token` and fall back to `/auth/refresh` and `/api/v1/auth/refresh` on a 401 (setting `x-timesketch-access-token` and `x-timeclick-access-token`).
 
 ### Model fallback (`fallback_models:`)
 
