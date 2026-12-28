@@ -616,3 +616,42 @@ class TestVisibilityAndClockSkew:
         assert report.skew_detected is False
         assert report.median_offset_seconds is not None
         assert abs(report.median_offset_seconds) < 1.0
+        assert anti_forensics.clock_skew_signals(backend) == []
+
+    def test_clock_skew_signals_emits_timestamp_anomaly_when_skewed(self):
+        from ghost_investigator import anti_forensics
+        from ghost_investigator.backends.timesketch import (
+            backend as ts_backend,
+            client as ts_client,
+        )
+        from tests import timesketch_fake as fake
+
+        tz_ev = fake.event(
+            'e000',
+            'ActiveTimeBias: 420 Bias: 480 TimeZoneKeyName: Pacific Standard Time',
+            '2020-09-17T17:56:13.000000Z',
+            data_type='windows:registry:key_value',
+        )
+        tz_ev['timeline_id'] = 'tl-host'
+        host_ev = fake.event(
+            'e001', 'NTFS CREATE tool.exe', '2020-09-19T03:24:07.000000Z',
+            data_type='fs:ntfs:usn_change',
+        )
+        host_ev['timeline_id'] = 'tl-host'
+        net_ev = fake.event(
+            'e002', 'GET http://example.test/tool.exe',
+            '2020-09-19T02:24:07.000000Z',
+            data_type='network:http', uri='/tool.exe',
+        )
+        net_ev['timeline_id'] = 'tl-net'
+        srv = fake.FakeServer([tz_ev, host_ev, net_ev], evaluate=True)
+        client = ts_client.Client(
+            'https://ts.example', fake.API_KEY, session=srv.session, backoff=0,
+        )
+        backend = ts_backend.TimesketchBackend(client, fake.SKETCH)
+        signals = anti_forensics.clock_skew_signals(backend)
+        assert len(signals) == 1
+        assert signals[0].kind == TamperingKind.TIMESTAMP_ANOMALY
+        assert signals[0].detector == 'clock_skew'
+        assert 'Pacific Standard Time' in signals[0].evidence_summary
+        assert '60.0 min' in signals[0].evidence_summary

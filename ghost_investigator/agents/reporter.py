@@ -849,6 +849,23 @@ def _render_finding_block(
     if summary:
         lines.append('')
         lines.append(summary)
+    observed_facts = getattr(finding, 'observed_facts', None) or []
+    if observed_facts:
+        lines.append('- **Observed facts:**')
+        for item in observed_facts:
+            lines.append('  - {0}'.format(untrusted.unmark(item).strip()))
+    inferred_claims = getattr(finding, 'inferred_claims', None) or []
+    if inferred_claims:
+        lines.append(
+            '- **Inferred claims (not direct plaintext observation):**',
+        )
+        for item in inferred_claims:
+            lines.append('  - {0}'.format(untrusted.unmark(item).strip()))
+    caveats = getattr(finding, 'caveats', None) or []
+    if caveats:
+        lines.append('- **Caveats:**')
+        for item in caveats:
+            lines.append('  - {0}'.format(untrusted.unmark(item).strip()))
     cited = getattr(finding, 'evidence', None) or []
     if cited:
         lines.append('- **Cited events:**')

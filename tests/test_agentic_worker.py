@@ -529,3 +529,31 @@ class TestTagCitedEvidence:
             self._finding('q2', EvidenceBasis.OBSERVED, ['a1'], 'F2'),
         ]
         assert worker.tag_cited_evidence(findings, backend, None) == 2
+
+    def test_collect_epistemic_details_deduplicates_across_findings(self):
+        rec1 = toolbox.RecordedFinding(
+            status=FindingStatus.ANSWERED,
+            basis=EvidenceBasis.OBSERVED,
+            summary='s1',
+            evidence=[],
+            derived_from=[],
+            claimed_basis=EvidenceBasis.OBSERVED,
+            observed_facts=['fact A'],
+            inferred_claims=['infer 1'],
+            caveats=['no memory dump'],
+        )
+        rec2 = toolbox.RecordedFinding(
+            status=FindingStatus.ANSWERED,
+            basis=EvidenceBasis.OBSERVED,
+            summary='s2',
+            evidence=[],
+            derived_from=[],
+            claimed_basis=EvidenceBasis.OBSERVED,
+            observed_facts=['fact A', 'fact B'],
+            inferred_claims=['infer 1', 'infer 2'],
+            caveats=['no memory dump', 'opaque C2 payload'],
+        )
+        obs, inf, cav = worker._collect_epistemic_details([rec1, rec2])
+        assert obs == ['fact A', 'fact B']
+        assert inf == ['infer 1', 'infer 2']
+        assert cav == ['no memory dump', 'opaque C2 payload']

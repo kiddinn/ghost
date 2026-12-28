@@ -1270,3 +1270,46 @@ def detect_clock_skew(
         skew_detected=skew_detected,
         advisories=advisories,
     )
+
+
+def clock_skew_signals(
+    backend: base.SearchBackend,
+    *,
+    schema: dict[str, Any] | None = None,
+    timelines: list[dict[str, Any]] | None = None,
+) -> list[TamperingSignal]:
+    """Convert significant cross-timeline clock skew into a ``TamperingSignal``.
+
+    Allows the batch CLI anti-forensics pass to surface host-vs-network
+    clock skew alongside other timestamp anomalies so both the reporter
+    and ``CompileReport`` receive the True UTC advisory automatically.
+    """
+    report = detect_clock_skew(backend, schema=schema, timelines=timelines)
+    if not report.skew_detected or report.median_offset_seconds is None:
+        return []
+    offset_s = report.median_offset_seconds
+    direction = 'ahead of' if offset_s > 0 else 'behind'
+    tz_part = ''
+    if report.timezones:
+        tz_labels = list(dict.fromkeys(
+            '{0:s} ({1:s})'.format(
+                tz.timezone_key_name or 'unknown', tz.utc_offset_label,
+            )
+            for tz in report.timezones
+        ))
+        tz_part = ' Windows TimeZoneInformation: {0:s}.'.format(
+            ', '.join(tz_labels),
+        )
+    summary = (
+        'Cross-timeline clock skew detected: host timeline timestamps are '
+        '~{0:.1f} min ({1:+.1f}s) {2:s} network/PCAP timestamps.{3:s} '
+        'Normalize all report timestamps to ONE canonical True UTC clock.'
+    ).format(abs(offset_s) / 60.0, offset_s, direction, tz_part)
+    return [
+        TamperingSignal(
+            kind=TamperingKind.TIMESTAMP_ANOMALY,
+            evidence_summary=summary,
+            detector='clock_skew',
+            confidence=0.85,
+        ),
+    ]

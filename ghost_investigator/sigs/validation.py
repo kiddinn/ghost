@@ -243,6 +243,26 @@ class SubQuestionFinding(pydantic.BaseModel):
             'producer states it (the agentic worker does).'
         ),
     )
+    observed_facts: list[str] = pydantic.Field(
+        default_factory=list,
+        description=(
+            'Facts directly visible in cited event fields.'
+        ),
+    )
+    inferred_claims: list[str] = pydantic.Field(
+        default_factory=list,
+        description=(
+            'Timing/size correlations or attributions not directly '
+            'observed in plaintext logs or decrypted payloads.'
+        ),
+    )
+    caveats: list[str] = pydantic.Field(
+        default_factory=list,
+        description=(
+            'Missing artifact classes, opaque streams, or scope '
+            'limits that qualify this finding.'
+        ),
+    )
 
     @pydantic.model_validator(mode='before')
     @classmethod

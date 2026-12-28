@@ -830,3 +830,36 @@ class TestEvidenceBoundariesAndForensicDiscipline:
         rdoc = ' '.join((CompileReport.__doc__ or '').split()).lower()
         assert 'true utc' in rdoc
         assert 'scope honest' in rdoc
+
+    def test_observed_inferred_and_caveats_render_in_report_and_verifier(self):
+        from ghost_investigator.agents.verifier import _format_finding_block
+
+        finding = _make_finding().model_copy(update={
+            'observed_facts': [
+                'USN FILE_DELETE|CLOSE on Secret.zip at 02:34:18Z',
+            ],
+            'inferred_claims': [
+                '1,152 B outbound TCP/443 burst is Secret.zip',
+            ],
+            'caveats': [
+                'C2 stream was opaque/un-decrypted; no memory dump.',
+            ],
+        })
+        md = render_three_section_markdown(
+            question='Was Secret.zip exfiltrated?',
+            executive_summary='Likely exfiltrated.',
+            overall_confidence=0.85,
+            findings=[finding],
+            hypotheses=[_make_hypothesis()],
+        )
+        assert '- **Observed facts:**' in md
+        assert 'USN FILE_DELETE|CLOSE on Secret.zip' in md
+        assert '- **Inferred claims (not direct plaintext observation):**' in md
+        assert '1,152 B outbound TCP/443 burst is Secret.zip' in md
+        assert '- **Caveats:**' in md
+        assert 'C2 stream was opaque/un-decrypted' in md
+
+        block = _format_finding_block(1, finding)
+        assert 'observed_facts:' in block
+        assert 'inferred_claims:' in block
+        assert 'caveats:' in block

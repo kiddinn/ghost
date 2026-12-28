@@ -220,6 +220,7 @@ def scan_anti_forensics(state: GraphState, ctx: RunContext) -> dict:
     already exist; per-kind counts go to the audit log.
     """
     from ghost_investigator.anti_forensics import (
+        clock_skew_signals,
         scan_for_tampering,
     )
     if state.schema is None:
@@ -257,6 +258,27 @@ def scan_anti_forensics(state: GraphState, ctx: RunContext) -> dict:
                 {'error': str(exception)},
             )
         return {}
+
+    if (
+        ctx.search_backend is not None
+        and getattr(af_config, 'enabled', True)
+        and getattr(af_config, 'detect_timestamp_anomalies', True)
+    ):
+        try:
+            tl_fn = getattr(ctx.search_backend, 'describe_timelines', None)
+            timelines = list(tl_fn() or []) if callable(tl_fn) else None
+            signals.extend(clock_skew_signals(
+                ctx.search_backend,
+                schema={
+                    'data_sources': list(state.schema.data_sources or []),
+                },
+                timelines=timelines,
+            ))
+        except Exception as exception:  # pylint: disable=broad-except
+            logger.warning(
+                'Clock-skew check skipped during anti-forensics: %s',
+                exception,
+            )
 
     # Mirror ``state.add_tampering_signals`` deduplication.
     existing = {

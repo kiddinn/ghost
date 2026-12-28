@@ -131,6 +131,26 @@ def _format_finding_block(number: int, finding: SubQuestionFinding) -> str:
         finding.evidence_refs, finding.evidence)
     queries = '\n'.join(
         '- {0:s}'.format(q) for q in finding.attempted_queries)
+    extra_sections: list[str] = []
+    if getattr(finding, 'observed_facts', None):
+        extra_sections.append(
+            'observed_facts:\n' + '\n'.join(
+                '- {0:s}'.format(x) for x in finding.observed_facts
+            )
+        )
+    if getattr(finding, 'inferred_claims', None):
+        extra_sections.append(
+            'inferred_claims:\n' + '\n'.join(
+                '- {0:s}'.format(x) for x in finding.inferred_claims
+            )
+        )
+    if getattr(finding, 'caveats', None):
+        extra_sections.append(
+            'caveats:\n' + '\n'.join(
+                '- {0:s}'.format(x) for x in finding.caveats
+            )
+        )
+    extra = ('\n' + '\n'.join(extra_sections)) if extra_sections else ''
     return (
         '## Finding {0:d}\n'
         'sub_question: {1:s}\n'
@@ -139,12 +159,13 @@ def _format_finding_block(number: int, finding: SubQuestionFinding) -> str:
         'evidence items ({5:d}):\n{6:s}\n'
         'attempted queries:\n{7:s}\n'
         'data gaps: {8:s}\n'
-        'evidence_summary:\n{9:s}'.format(
+        'evidence_summary:\n{9:s}{10:s}'.format(
             number, finding.sub_question, finding.status.value,
             finding.confidence, finding.confidence_explanation or '',
             count, sample or '(none)', queries or '(none)',
             finding.data_gap_notes or '(none)',
             finding.evidence_summary,
+            extra,
         )
     )
 

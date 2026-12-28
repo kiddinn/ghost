@@ -254,6 +254,25 @@ def merge_findings(
     )
 
 
+def _collect_epistemic_details(
+    recorded: list[toolbox.RecordedFinding],
+) -> tuple[list[str], list[str], list[str]]:
+    """Deduplicate ``observed_facts``, ``inferred_claims``, and ``caveats``."""
+    observed = list(dict.fromkeys(
+        item for rec in recorded for item in (rec.observed_facts or ())
+        if item
+    ))
+    inferred = list(dict.fromkeys(
+        item for rec in recorded for item in (rec.inferred_claims or ())
+        if item
+    ))
+    caveats = list(dict.fromkeys(
+        item for rec in recorded for item in (rec.caveats or ())
+        if item
+    ))
+    return observed, inferred, caveats
+
+
 @dataclasses.dataclass
 class WorkerOutcome:
     """Thread-safe result of ``AgenticSubQuestionRunner.execute``."""
@@ -535,6 +554,9 @@ class AgenticSubQuestionRunner:
         status, basis, text, lines, derived = merge_findings(
             sub_q.question, box.findings, summary,
         )
+        observed_facts, inferred_claims, caveats = _collect_epistemic_details(
+            box.findings,
+        )
         known = {f.finding_id for f in state.findings}
         derived = [
             d for d in dict.fromkeys(
@@ -568,6 +590,9 @@ class AgenticSubQuestionRunner:
             evidence=lines,
             derived_from=derived,
             stance=getattr(primary_finding(box.findings), 'stance', None),
+            observed_facts=observed_facts,
+            inferred_claims=inferred_claims,
+            caveats=caveats,
             evidence_summary='\n\n'.join(p for p in parts if p)[
                 :_MAX_SUMMARY],
             confidence=evidence.confidence_for_basis(basis, len(lines)),
