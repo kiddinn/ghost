@@ -1,0 +1,19 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "ghost",
+  "displayName": "Ghost Forensics",
+  "version": "1.0.0",
+  "description": "AI-powered Timesketch forensic investigation tools and MCP server (ghost-mcp) for querying, aggregating, verifying coverage, and annotating timeline events.",
+  "author": {
+    "name": "Kiddaland ehf.",
+    "url": "https://github.com/kiddinn/ghost"
+  },
+  "repository": "https://github.com/kiddinn/ghost",
+  "homepage": "https://github.com/kiddinn/ghost",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Describe the schema, time bounds, and data sources in sketch <sketch_id>",
+    "Investigate sketch <sketch_id> for lateral movement or persistence activity",
+    "Check log coverage and search for suspicious process execution in sketch <sketch_id>"
+  ]
+}

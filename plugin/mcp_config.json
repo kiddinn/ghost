@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "ghost-forensics": {
+      "command": "${GHOST_PYTHON}",
+      "args": ["-m", "ghost_investigator.mcp_server"],
+      "env": {
+        "TIMESKETCH_SERVER_URL": "${TIMESKETCH_SERVER_URL}",
+        "TIMESKETCH_API_KEY": "${TIMESKETCH_API_KEY}"
+      },
+      "variables": [
+        {
+          "name": "GHOST_PYTHON",
+          "title": "Ghost Python Executable",
+          "description": "Path to the Python interpreter where ghost-investigator is installed (for example, /path/to/ghost/.venv/bin/python or python3 if installed globally)."
+        },
+        {
+          "name": "TIMESKETCH_SERVER_URL",
+          "title": "Timesketch Server URL",
+          "description": "Base URL of your Timesketch API server (for example, http://localhost:5100 or https://timesketch.example.com)."
+        },
+        {
+          "name": "TIMESKETCH_API_KEY",
+          "title": "Timesketch API Key",
+          "description": "Your Timesketch API key (tak_...) generated from your Timesketch user profile or admin.py create-api-key."
+        }
+      ]
+    }
+  }
+}
