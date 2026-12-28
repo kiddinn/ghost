@@ -40,6 +40,9 @@ API_KEY_PREFIX = 'tak_'
 AUTH_HEADER = 'Authorization'
 REFRESH_HEADER = 'x-timesketch-refresh-token'
 ACCESS_HEADER = 'x-timesketch-access-token'
+TIMECLICK_REFRESH_HEADER = 'x-timeclick-refresh-token'
+TIMECLICK_ACCESS_HEADER = 'x-timeclick-access-token'
+_REFRESH_PATHS = ('/auth/refresh', '/api/v1/auth/refresh')
 PAGE_LIMIT = 500
 _RETRY_STATUS = frozenset({429, 502, 503, 504})
 
@@ -101,6 +104,7 @@ class Client:
             self._session.headers[AUTH_HEADER] = 'Bearer ' + token
             if not self._uses_bearer_api_key:
                 self._session.headers[REFRESH_HEADER] = token
+                self._session.headers[TIMECLICK_REFRESH_HEADER] = token
         self._auth_lock = threading.Lock()
         self._timeout = timeout
         self._max_retries = max_retries
@@ -164,15 +168,29 @@ class Client:
             current = self._session.headers.get(ACCESS_HEADER)
             if current and current != previous_token:
                 return
-            response = self._send('GET', self.server_url + '/auth/refresh')
             token = None
-            if response.status_code < 400:
-                payload = _json(response)
-                if isinstance(payload, dict):
-                    token = payload.get('new_access_token')
+            last_error: base.BackendError | None = None
+            saw_auth_rejection = False
+            for path in _REFRESH_PATHS:
+                response = self._send('GET', self.server_url + path)
+                if response.status_code < 400:
+                    try:
+                        payload = _json(response)
+                    except base.BackendError as exc:
+                        last_error = exc
+                        continue
+                    if isinstance(payload, dict):
+                        token = payload.get('new_access_token')
+                    if token:
+                        break
+                elif response.status_code in (401, 403):
+                    saw_auth_rejection = True
             if not token:
+                if last_error is not None and not saw_auth_rejection:
+                    raise last_error
                 raise AuthError(401, 'Timesketch API key rejected or expired')
             self._session.headers[ACCESS_HEADER] = token
+            self._session.headers[TIMECLICK_ACCESS_HEADER] = token
 
     # -- sketches -----------------------------------------------------
 

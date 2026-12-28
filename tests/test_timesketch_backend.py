@@ -214,6 +214,57 @@ class TestClient:
         assert 'text/html' in msg
         assert '<!doctype html>' in msg
 
+    def test_refreshes_timeclick_endpoint_when_root_refresh_returns_html(self):
+        class _Resp:
+            def __init__(self, status_code, url, body=None, html=None):
+                self.status_code = status_code
+                self.url = url
+                self._body = body
+                if html is not None:
+                    self.headers = {'content-type': 'text/html'}
+                    self.text = html
+                    self.content = html.encode()
+                else:
+                    self.headers = {'content-type': 'application/json'}
+                    import json as _json
+                    self.text = _json.dumps(body)
+                    self.content = self.text.encode()
+
+            def json(self):
+                if self._body is None:
+                    raise ValueError('Expecting value: line 1 column 1 (char 0)')
+                return self._body
+
+        class _TimeclickSession:
+            def __init__(self):
+                self.headers = {}
+                self.urls = []
+
+            def request(self, method, url, **kwargs):
+                del method, kwargs
+                self.urls.append(url)
+                if url == 'https://tc.example/auth/refresh':
+                    return _Resp(200, url, html='<!doctype html><html></html>')
+                if url == 'https://tc.example/api/v1/auth/refresh':
+                    if self.headers.get('x-timeclick-refresh-token') == 'jwt-key':
+                        return _Resp(200, url, body={'new_access_token': 'tc-access'})
+                    return _Resp(401, url, body={'detail': 'Token is missing'})
+                if self.headers.get('x-timeclick-access-token') == 'tc-access':
+                    return _Resp(200, url, body={'id': fake.SKETCH})
+                return _Resp(401, url, body={'detail': 'Token is missing'})
+
+        sess = _TimeclickSession()
+        client = ts_client.Client(
+            'https://tc.example', 'jwt-key', session=sess, backoff=0,
+        )
+        assert client.sketch(fake.SKETCH) == {'id': fake.SKETCH}
+        assert sess.urls == [
+            'https://tc.example/api/v1/sketches/AB12CD34EF/',
+            'https://tc.example/auth/refresh',
+            'https://tc.example/api/v1/auth/refresh',
+            'https://tc.example/api/v1/sketches/AB12CD34EF/',
+        ]
+
 
 class TestSearch:
 
