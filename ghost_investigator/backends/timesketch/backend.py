@@ -39,6 +39,7 @@ from urllib.parse import urlencode
 
 import pandas as pd
 
+from ghost_investigator import forensic_knowledge
 from ghost_investigator.backends import base
 from ghost_investigator.backends import filters
 from ghost_investigator.backends import registry
@@ -53,6 +54,49 @@ _BUILTIN = ('datetime', 'timestamp', 'message', 'data_type', 'timeline_id',
             'event_id')
 _ID_COLUMNS = ('timeline_id', 'event_id')
 _HISTOGRAM_UNITS = {'s', 'm', 'h', 'd'}
+
+# High-value DFIR fields sampled first when a sketch has more than
+# ``max_fields`` attributes, preventing alphabetical truncation from
+# hiding network, execution, registry, and persistence fields past 'e...'.
+_PRIORITY_FIELDS: tuple[str, ...] = (
+    'hostname', 'computer_name', 'username', 'user', 'account_name',
+    'source_ip', 'src_ip', 'dst_ip', 'dest_ip', 'ip_address',
+    'src_port', 'dst_port', 'dest_port', 'proto', 'protocol',
+    'event_identifier', 'event_id_num', 'source_name', 'channel',
+    'filename', 'path', 'display_name', 'full_path',
+    'command_line', 'commandline', 'executable', 'process_name',
+    'image_path', 'launch_string', 'service_name', 'service_type',
+    'registry_key', 'key_path', 'entry', 'entry_location', 'signer',
+    'url', 'uri', 'host', 'domain', 'query', 'method', 'status_code',
+    'user_agent', 'server_name', 'sni', 'ja3',
+    'sha256', 'sha1', 'md5', 'imphash',
+    'timestamp_desc', 'reason_flags', 'tag', 'source_short',
+)
+
+
+def _prioritize_fields(all_fields: list[str], limit: int) -> list[str]:
+    """Select up to ``limit`` fields, favouring DFIR-relevant ones first.
+
+    Returns the selected subset sorted alphabetically so downstream
+    ``| stats`` queries stay deterministic and match existing order when
+    ``len(all_fields) <= limit``.
+    """
+    if len(all_fields) <= limit:
+        return list(all_fields)
+    available = set(all_fields)
+    chosen: list[str] = []
+    for name in _PRIORITY_FIELDS:
+        if name in available and name not in chosen:
+            chosen.append(name)
+            if len(chosen) >= limit:
+                return sorted(chosen)
+    chosen_set = set(chosen)
+    for name in all_fields:
+        if name not in chosen_set:
+            chosen.append(name)
+            if len(chosen) >= limit:
+                break
+    return sorted(chosen)
 
 
 @registry.register('timesketch')
@@ -115,13 +159,17 @@ class TimesketchBackend:
         return self._fields
 
     def describe_schema(self) -> dict:
-        fields = [f for f in self.known_fields() if f not in _BUILTIN]
-        fields = fields[:self._max_fields]
+        all_fields = [f for f in self.known_fields() if f not in _BUILTIN]
+        fields = _prioritize_fields(all_fields, self._max_fields)
         total = self._client.count(self.sketch_id, '')
         time_range = self._time_range()
         sources = self._table('| top {0:d} data_type'.format(
             max(self._top_values, 50)))
         stats = self._field_stats(fields)
+        data_sources = (
+            [str(v) for v in sources['data_type']]
+            if 'data_type' in sources.columns else []
+        )
         return {
             'total_events': total,
             'time_range': time_range,
@@ -131,11 +179,77 @@ class TimesketchBackend:
                 *({'name': f, 'type': 'text', **stats.get(f, {})}
                   for f in fields),
             ],
-            'data_sources': (
-                [str(v) for v in sources['data_type']]
-                if 'data_type' in sources.columns else []
-            ),
+            'all_fields': sorted(set(all_fields) | {'data_type', 'message'}),
+            'data_sources': data_sources,
+            'visibility': forensic_knowledge.assess_visibility(data_sources),
         }
+
+    def describe_timelines(self) -> list[dict[str, object]]:
+        """Per-timeline metadata and exact event timestamp bounds.
+
+        Combines ``GET /timelines/`` metadata with a single
+        ``| stats count(), min(timestamp), max(timestamp) by timeline_id``
+        query so analysts see exact capture windows per timeline rather
+        than conflating a single ``data_type`` span with a whole capture.
+        """
+        meta: dict[str, dict[str, object]] = {}
+        try:
+            raw_tls = self._client.timelines(self.sketch_id)
+        except ts_client.ApiError as exception:
+            if exception.status not in (404, 405):
+                logger.warning('Timeline list failed: %s', exception)
+            raw_tls = []
+        for item in raw_tls or []:
+            if not isinstance(item, dict):
+                continue
+            tl_id = str(item.get('id') or '').strip()
+            if not tl_id:
+                continue
+            name = str(
+                item.get('display_name') or item.get('name') or tl_id
+            )
+            meta[tl_id] = {
+                'id': tl_id,
+                'name': name,
+                'count': int(item.get('num_events') or 0),
+                'status': str(item.get('status') or ''),
+                'first': '',
+                'last': '',
+            }
+        try:
+            bounds_df = self._table(
+                '| stats count() as n, min(timestamp) as first, '
+                'max(timestamp) as last by timeline_id'
+            )
+        except ts_client.ApiError as exception:
+            logger.warning('Per-timeline bounds failed: %s', exception)
+            bounds_df = pd.DataFrame()
+        if not bounds_df.empty and 'timeline_id' in bounds_df.columns:
+            for _, row in bounds_df.iterrows():
+                tl_id = str(row.get('timeline_id') or '').strip()
+                if not tl_id:
+                    continue
+                entry = meta.setdefault(tl_id, {
+                    'id': tl_id,
+                    'name': tl_id,
+                    'count': 0,
+                    'status': '',
+                    'first': '',
+                    'last': '',
+                })
+                count_val = row.get('n')
+                if count_val is not None and not pd.isna(count_val):
+                    entry['count'] = int(count_val)
+                first_val = _text(row.get('first'))
+                last_val = _text(row.get('last'))
+                if first_val:
+                    entry['first'] = first_val
+                if last_val:
+                    entry['last'] = last_val
+        return sorted(
+            meta.values(),
+            key=lambda item: (-int(item.get('count') or 0), str(item['name'])),
+        )
 
     def _time_range(self) -> dict[str, str]:
         """Earliest and latest event timestamps, or ``{}`` on an empty sketch."""

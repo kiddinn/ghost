@@ -33,7 +33,7 @@ No paths, URLs, or API keys are stored in the plugin files; Antigravity stores y
 
 ## 4. Use
 
-- **Interactive MCP investigation**: Ask forensic questions directly in chat with your 10-character sketch ID (e.g. *"In sketch `AB12CD34EF`, was there a breach and what was the initial entry vector?"*). Antigravity uses the 10 guarded `ghost-forensics` MCP tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`).
+- **Interactive MCP investigation**: Ask forensic questions directly in chat with your 10-character sketch ID (e.g. *"In sketch `AB12CD34EF`, was there a breach and what was the initial entry vector?"*). Antigravity uses the 12 guarded `ghost-forensics` MCP tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `check_clock_skew`, `recall_templates`, `record_finding`, `audit_session`, `annotate_events`, `sketch_link`).
 - **Batch CLI skill (`/investigate`)**: Run `/investigate --sketch AB12CD34EF Were there lateral movement events?` to invoke Ghost's autonomous Planner–Worker–Verifier loop via `ghost --json-output` and render structured findings inline. External reports (e.g. Google Docs, Markdown, PDF) automatically include `Prepared by Antigravity` next to `Toolchain`.
 
 ## Updating after `git pull`

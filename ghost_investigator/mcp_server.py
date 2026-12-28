@@ -33,11 +33,14 @@ import argparse
 import dataclasses
 import json
 import logging
+import re
 import sys
 from collections.abc import Callable
 from typing import Any, TextIO
 
+from ghost_investigator import anti_forensics
 from ghost_investigator import evidence
+from ghost_investigator import forensic_knowledge
 from ghost_investigator import untrusted
 from ghost_investigator.agentic import toolbox
 from ghost_investigator.backends import base
@@ -54,19 +57,31 @@ STAR_LABEL = '__ts_star'
 
 _SERVER_INSTRUCTIONS = (
     'Forensic investigation tools backed by Ghost and Timesketch (TSQ). '
-    'Start with describe_sketch to inspect fields, data types, time bounds, '
-    'and TSQ syntax traps. Every event ref is `timeline_id/event_id`. '
-    'Before claiming an activity did NOT occur, verify the relevant '
-    'data_type exists with check_coverage. ' + untrusted.CLAUSE
+    'Start with describe_sketch to inspect per-timeline bounds, data types, '
+    'evidence visibility caveats (missing artifact classes), prioritized '
+    'fields, and TSQ syntax traps. Every event ref is '
+    '`timeline_id/event_id`. When both host and network timelines exist, '
+    'run check_clock_skew to check TimeZoneInformation and cross-timeline '
+    'UTC offsets before building a chronology. Before claiming an activity '
+    'did NOT occur, verify the relevant data_type exists with '
+    'check_coverage. In record_finding, separate direct observed_facts from '
+    'inferred_claims (such as timing/size correlation over opaque/encrypted '
+    'traffic) and attach caveats. Before compiling a final report, call '
+    'audit_session to check for protocol/persistence/clock-skew/overclaim '
+    'warnings and collect mandatory Evidence Boundaries caveats. '
+    + untrusted.CLAUSE
 )
 
 _TOOL_SPECS: list[dict[str, Any]] = [
     {
         'name': 'describe_sketch',
         'description': (
-            'Describe a Timesketch sketch: total events, time range, '
-            'available data_types, field names with sample values, and '
-            'the TSQ query syntax reference (traps first).'
+            'Describe a Timesketch sketch: total events, per-timeline event '
+            'counts and exact timestamp bounds, available data_types, '
+            'evidence visibility caveats (missing artifact classes), '
+            'DFIR-prioritized fields with sample values, and the TSQ query '
+            'syntax reference (traps first). Pass optional field_filter to '
+            'list all matching fields beyond the prioritized summary.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -74,6 +89,13 @@ _TOOL_SPECS: list[dict[str, Any]] = [
                 'sketch_id': {
                     'type': 'string',
                     'description': '10-character sketch public ID.',
+                },
+                'field_filter': {
+                    'type': 'string',
+                    'description': (
+                        'Optional case-insensitive substring to list matching '
+                        'field names across ALL fields in the sketch.'
+                    ),
                 },
             },
             'required': ['sketch_id'],
@@ -239,7 +261,9 @@ _TOOL_SPECS: list[dict[str, Any]] = [
             'Validate and record a forensic finding through Ghost\'s '
             'epistemic gate: observed requires cited_events seen in this '
             'session; absent_in_covered_source requires absent_data_types '
-            'verified present via check_coverage.'
+            'verified present via check_coverage. Separate direct '
+            'observed_facts from inferred_claims (timing/size correlation '
+            'over encrypted/opaque streams) and attach caveats.'
         ),
         'inputSchema': {
             'type': 'object',
@@ -272,8 +296,53 @@ _TOOL_SPECS: list[dict[str, Any]] = [
                     'type': 'string',
                     'enum': ['supports', 'refutes', 'unclear'],
                 },
+                'observed_facts': {
+                    'type': 'array',
+                    'items': {'type': 'string'},
+                    'description': (
+                        'Facts directly visible in cited event fields.'
+                    ),
+                },
+                'inferred_claims': {
+                    'type': 'array',
+                    'items': {'type': 'string'},
+                    'description': (
+                        'Timing/size correlations or attributions not '
+                        'directly observed in plaintext logs or payloads.'
+                    ),
+                },
+                'caveats': {
+                    'type': 'array',
+                    'items': {'type': 'string'},
+                    'description': (
+                        'Missing artifact classes, encrypted streams, or '
+                        'scope limits qualifying this finding.'
+                    ),
+                },
             },
             'required': ['sketch_id', 'status', 'basis', 'summary'],
+        },
+    },
+    {
+        'name': 'audit_session',
+        'description': (
+            'Run Ghost\'s deterministic pre-report audit on the current '
+            'session: lists all recorded findings (split into observed_facts '
+            'vs inferred_claims and caveats), flags epistemic/completeness '
+            'warnings (port-vs-TLS mismatches, opaque C2 payload overclaims, '
+            'unswept Autoruns/Run persistence, unverified NTFS move paths, '
+            '"etc." enumerations, unchecked clock skew), and outputs '
+            'mandatory Evidence Boundaries caveats.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'sketch_id': {
+                    'type': 'string',
+                    'description': '10-character sketch public ID.',
+                },
+            },
+            'required': ['sketch_id'],
         },
     },
     {
@@ -299,6 +368,25 @@ _TOOL_SPECS: list[dict[str, Any]] = [
                 'comment': {'type': 'string'},
             },
             'required': ['sketch_id', 'refs'],
+        },
+    },
+    {
+        'name': 'check_clock_skew',
+        'description': (
+            'Inspect Windows TimeZoneInformation registry entries and '
+            'correlate host vs. network timeline anchors (HTTP downloads, '
+            'RDP logons, HTTP Date headers) to detect clock skew and '
+            'identify the authoritative True UTC reference.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'sketch_id': {
+                    'type': 'string',
+                    'description': '10-character sketch public ID.',
+                },
+            },
+            'required': ['sketch_id'],
         },
     },
     {
@@ -328,6 +416,181 @@ class ForensicSession:
     ledger: evidence.RefLedger
     schema: dict[str, Any]
     box: toolbox.WorkerToolbox
+    timelines: list[dict[str, Any]] | None = None
+    clock_skew: anti_forensics.ClockSkewReport | None = None
+
+
+_HTTPS_CLAIM_RE = re.compile(r'\b(?:https|t1071\.001)\b', re.IGNORECASE)
+_ETC_RE = re.compile(r'\betc\.(?!\w)', re.IGNORECASE)
+_C2_CONTEXT_RE = re.compile(
+    r'\b(?:c2|meterpreter|beacon|encrypted|tls|https)\b', re.IGNORECASE,
+)
+_OPAQUE_CMD_RE = re.compile(
+    r'(?:issued\s+a\s+\w+\s+command|\brm\s+\S+|command\s+sent|'
+    r'decrypted\s+\w+|exfiltrated\s+payload|\b\d[\d,]*\s*(?:b|bytes?)\b'
+    r'.{0,30}payload)',
+    re.IGNORECASE,
+)
+_PERSISTENCE_CLAIM_RE = re.compile(
+    r'\b(?:persistence|eradication|7045|windows\s+service|service\s+installed|'
+    r'coreupdater)\b',
+    re.IGNORECASE,
+)
+_SYSTEM32_DL_RE = re.compile(
+    r'download\w*.{0,80}(?:system32|\\windows\\)', re.IGNORECASE,
+)
+
+
+def _lint_finding_item(
+    finding: toolbox.RecordedFinding,
+    *,
+    data_sources_lower: set[str],
+    missing_visibility: set[str],
+    query_log: list[dict[str, Any]],
+) -> list[str]:
+    """Run deterministic epistemic lint rules on one recorded finding."""
+    warnings: list[str] = []
+    observed_blob = ' '.join([finding.summary, *finding.observed_facts])
+    full_blob = ' '.join(
+        [finding.summary, *finding.observed_facts, *finding.inferred_claims]
+    )
+
+    if _HTTPS_CLAIM_RE.search(full_blob) and any(
+        'network:tls' in src for src in data_sources_lower
+    ):
+        tls_verified = any(
+            'network:tls' in str(entry.get('query', '')).lower()
+            and int(entry.get('hits') or 0) > 0
+            for entry in query_log
+        )
+        if not tls_verified:
+            warnings.append(
+                'WARNING [protocol_unverified]: Finding cites HTTPS / '
+                'T1071.001, but no network:tls query with hits verified a '
+                'TLS handshake in this session. Port 443 alone does not '
+                'prove HTTPS (could be raw TCP / T1095 / T1571).'
+            )
+
+    if (
+        'packet_payloads_and_decryption' in missing_visibility
+        and finding.basis.value == 'observed'
+        and not finding.inferred_claims
+        and _C2_CONTEXT_RE.search(observed_blob)
+        and _OPAQUE_CMD_RE.search(observed_blob)
+    ):
+        warnings.append(
+            'WARNING [opaque_payload_overclaim]: Sketch lacks decrypted '
+            'network payloads (packet_payloads_and_decryption missing). '
+            'Command or payload attribution over encrypted/opaque C2 '
+            'streams must be listed in inferred_claims (timing/size '
+            'correlation), not stated as observed plaintext.'
+        )
+
+    if _ETC_RE.search(full_blob):
+        warnings.append(
+            'WARNING [unverified_enumeration]: Finding uses "etc." — '
+            'run tsq_aggregate(count_by) and state the exact distinct set '
+            'instead of extrapolating.'
+        )
+
+    if _SYSTEM32_DL_RE.search(observed_blob) and any(
+        'usn' in src for src in data_sources_lower
+    ):
+        usn_checked = any(
+            any(
+                tok in str(entry.get('query', '')).lower()
+                for tok in ('rename', 'partial', 'downloads', 'usn')
+            )
+            for entry in query_log
+        )
+        if not usn_checked:
+            warnings.append(
+                'WARNING [ntfs_move_unverified]: Finding states a file was '
+                'downloaded directly into System32/Windows, but same-volume '
+                'NTFS moves preserve $SI timestamps. Check USN $J rename / '
+                '.partial / Downloads records before claiming the original '
+                'download path.'
+            )
+
+    return warnings
+
+
+def _lint_session(sess: ForensicSession) -> list[str]:
+    """Run all deterministic finding-level and session-level audit checks."""
+    sources = [str(s).lower() for s in (sess.schema.get('data_sources') or ())]
+    sources_set = set(sources)
+    visibility = (
+        sess.schema.get('visibility')
+        or forensic_knowledge.assess_visibility(sources)
+    )
+    missing_vis = set(visibility.get('missing') or ())
+    present_vis = set(visibility.get('present') or ())
+    query_log = sess.box.query_log
+    warnings: list[str] = []
+
+    for idx, finding in enumerate(sess.box.findings, 1):
+        for warn in _lint_finding_item(
+            finding,
+            data_sources_lower=sources_set,
+            missing_visibility=missing_vis,
+            query_log=query_log,
+        ):
+            warnings.append('Finding #{0:d}: {1:s}'.format(idx, warn))
+
+    # Session-level persistence completeness check.
+    has_run_or_autoruns = any(
+        'autoruns' in src or 'registry:run' in src for src in sources_set
+    )
+    mentions_persistence = any(
+        _PERSISTENCE_CLAIM_RE.search(
+            ' '.join([f.summary, *f.observed_facts, *f.inferred_claims])
+        )
+        for f in sess.box.findings
+    )
+    if has_run_or_autoruns and mentions_persistence:
+        swept = any(
+            any(
+                tok in str(entry.get('query', '')).lower()
+                for tok in (
+                    'autoruns', 'registry:run', 'currentversion',
+                    'entry_location',
+                )
+            )
+            for entry in query_log
+        )
+        if not swept:
+            warnings.append(
+                'WARNING [persistence_sweep_incomplete]: Sketch contains '
+                'Autoruns / registry Run-key timelines, which were not '
+                'queried in this session. Do not claim a complete '
+                'persistence sweep or full eradication IOC list without '
+                'checking Run keys and Autoruns.'
+            )
+
+    # Session-level clock-skew check.
+    has_both_clocks = 'network_metadata' in present_vis and (
+        'host_event_logs' in present_vis
+        or 'filesystem_timeline' in present_vis
+    )
+    if has_both_clocks:
+        if sess.clock_skew is None:
+            warnings.append(
+                'WARNING [clock_skew_unchecked]: Sketch contains both host '
+                'and network timelines, and check_clock_skew has not been '
+                'run. Run check_clock_skew before compiling a chronology '
+                'and normalize every section to ONE canonical True UTC clock.'
+            )
+        elif sess.clock_skew.skew_detected:
+            offset_s = sess.clock_skew.median_offset_seconds or 0.0
+            warnings.append(
+                'REMINDER [clock_skew_active]: Host-vs-network clock skew '
+                'of {0:+.1f}s ({1:+.2f} min) was detected. Ensure EVERY '
+                'timestamp across Chronology, IOCs, MITRE ATT&CK, and Notes '
+                'uses ONE canonical True UTC clock and labels any raw skewed '
+                'host timestamp explicitly.'.format(offset_s, offset_s / 60.0)
+            )
+
+    return warnings
 
 
 class GhostMCPServer:
@@ -382,15 +645,17 @@ class GhostMCPServer:
         dedup = caching.DedupingBackend(raw)
         schema = dedup.describe_schema()
         ledger = evidence.RefLedger()
-        fields = [
-            f['name'] for f in (schema.get('fields') or [])
-            if isinstance(f, dict) and f.get('name')
-        ]
+        all_fields = list(schema.get('all_fields') or [])
+        if not all_fields:
+            all_fields = [
+                f['name'] for f in (schema.get('fields') or [])
+                if isinstance(f, dict) and f.get('name')
+            ]
         data_types = list(schema.get('data_sources') or [])
         box = toolbox.WorkerToolbox(
             dedup,
             ledger,
-            schema_fields=fields,
+            schema_fields=all_fields,
             template_library=self._template_library(),
             schema_data_types=data_types,
             caps=toolbox.Caps(
@@ -407,28 +672,117 @@ class GhostMCPServer:
         self._sessions[key] = sess
         return sess
 
+    def _session_timelines(self, sess: ForensicSession) -> list[dict[str, Any]]:
+        """Lazily load and cache per-timeline bounds when backend supports it."""
+        if sess.timelines is not None:
+            return sess.timelines
+        fn = getattr(sess.backend, 'describe_timelines', None)
+        if callable(fn):
+            try:
+                sess.timelines = list(fn() or [])
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning('describe_timelines failed: %s', exc)
+                sess.timelines = []
+        else:
+            sess.timelines = []
+        return sess.timelines
+
     # -- tool implementations -----------------------------------------
 
     def _tool_describe_sketch(self, args: dict[str, Any]) -> str:
         sess = self.session(str(args.get('sketch_id', '')))
         schema = sess.schema
+        all_fields = list(schema.get('all_fields') or [])
+        field_filter = str(args.get('field_filter') or '').strip()
+        if field_filter:
+            needle = field_filter.lower()
+            pool = all_fields or [
+                f['name'] for f in (schema.get('fields') or [])
+                if isinstance(f, dict) and f.get('name')
+            ]
+            matches = [name for name in pool if needle in name.lower()]
+            if not matches:
+                return (
+                    'No fields matching {0!r} across {1:d} total fields '
+                    'in sketch {2:s}.'
+                ).format(field_filter, len(pool), sess.sketch_id)
+            return (
+                'Fields matching {0!r} ({1:d} of {2:d} total in sketch '
+                '{3:s}):\n  ' + ', '.join(matches)
+            ).format(field_filter, len(matches), len(pool), sess.sketch_id)
+
         time_range = schema.get('time_range') or {}
         lines = [
             'Sketch: {0:s}'.format(sess.sketch_id),
             'Total events: {0}'.format(schema.get('total_events', '?')),
-            'Time range: {0} to {1}'.format(
+            'Overall time range: {0} to {1}'.format(
                 time_range.get('min') or '?',
                 time_range.get('max') or '?',
             ),
         ]
+        timelines = self._session_timelines(sess)
+        if timelines:
+            lines.append('Timelines ({0:d}):'.format(len(timelines)))
+            for tl in timelines:
+                span = ''
+                if tl.get('first') or tl.get('last'):
+                    span = ' [{0} .. {1}]'.format(
+                        tl.get('first') or '?', tl.get('last') or '?',
+                    )
+                lines.append(
+                    '  - {0} (id={1}, events={2}){3}'.format(
+                        untrusted.mark(str(tl.get('name') or tl.get('id'))),
+                        tl.get('id', '?'),
+                        tl.get('count', '?'),
+                        span,
+                    )
+                )
         sources = schema.get('data_sources') or []
         if sources:
             lines.append('Data types ({0:d}):'.format(len(sources)))
             lines.append(untrusted.mark(', '.join(str(s) for s in sources)))
+        visibility = (
+            schema.get('visibility')
+            or forensic_knowledge.assess_visibility(sources)
+        )
+        if visibility:
+            missing_labels = visibility.get('missing_labels') or []
+            caveats = visibility.get('caveats') or []
+            present = set(visibility.get('present') or ())
+            if missing_labels:
+                lines.append(
+                    'Evidence visibility — missing artifact classes '
+                    '(cite as caveats in reports):'
+                )
+                for label in missing_labels:
+                    lines.append('  - Missing: ' + label)
+            if caveats:
+                lines.append('Visibility caveats:')
+                for caveat in caveats:
+                    lines.append('  - ' + caveat)
+            if 'network_metadata' in present and (
+                'host_event_logs' in present
+                or 'filesystem_timeline' in present
+            ):
+                lines.append(
+                    'Clock-skew check recommended: sketch contains both host '
+                    'and network timelines — run check_clock_skew to verify '
+                    'TimeZoneInformation and establish authoritative True UTC.'
+                )
         fields = schema.get('fields') or []
+        total_field_count = len(all_fields) if all_fields else len(fields)
         if fields:
-            lines.append('Fields ({0:d}):'.format(len(fields)))
-            for fld in fields[:50]:
+            shown = fields[:50]
+            if total_field_count > len(shown):
+                lines.append(
+                    'Fields (showing {0:d} of {1:d} total, DFIR-prioritized; '
+                    'pass field_filter to search all {1:d}):'.format(
+                        len(shown), total_field_count,
+                    )
+                )
+            else:
+                lines.append('Fields ({0:d}):'.format(len(shown)))
+            for fld in shown:
                 name = fld.get('name', '')
                 card = fld.get('cardinality')
                 samples = fld.get('sample_values') or []
@@ -509,7 +863,8 @@ class GhostMCPServer:
 
     def _tool_record_finding(self, args: dict[str, Any]) -> str:
         sess = self.session(str(args.get('sketch_id', '')))
-        return sess.box.record_finding(
+        before = len(sess.box.findings)
+        result = sess.box.record_finding(
             status=str(args.get('status') or ''),
             basis=str(args.get('basis') or ''),
             summary=str(args.get('summary') or ''),
@@ -518,7 +873,108 @@ class GhostMCPServer:
                 list(args.get('absent_data_types') or []) or None
             ),
             stance=str(args.get('stance') or 'unclear'),
+            observed_facts=list(args.get('observed_facts') or []) or None,
+            inferred_claims=list(args.get('inferred_claims') or []) or None,
+            caveats=list(args.get('caveats') or []) or None,
         )
+        if len(sess.box.findings) > before:
+            sources = [
+                str(s).lower()
+                for s in (sess.schema.get('data_sources') or ())
+            ]
+            visibility = (
+                sess.schema.get('visibility')
+                or forensic_knowledge.assess_visibility(sources)
+            )
+            lints = _lint_finding_item(
+                sess.box.findings[-1],
+                data_sources_lower=set(sources),
+                missing_visibility=set(visibility.get('missing') or ()),
+                query_log=sess.box.query_log,
+            )
+            if lints:
+                result += '\n' + '\n'.join(lints)
+        return result
+
+    def _tool_audit_session(self, args: dict[str, Any]) -> str:
+        sess = self.session(str(args.get('sketch_id', '')))
+        timelines = self._session_timelines(sess)
+        sources = list(sess.schema.get('data_sources') or [])
+        visibility = (
+            sess.schema.get('visibility')
+            or forensic_knowledge.assess_visibility(sources)
+        )
+        warnings = _lint_session(sess)
+
+        lines = [
+            'Session Pre-Report Audit: sketch {0:s}'.format(sess.sketch_id),
+            'Queries run: {0:d} | Recorded findings: {1:d} | '
+            'Clock skew checked: {2!s}'.format(
+                sess.box.queries,
+                len(sess.box.findings),
+                sess.clock_skew is not None,
+            ),
+        ]
+
+        if sess.box.findings:
+            lines.append('')
+            lines.append('Recorded Findings:')
+            for idx, finding in enumerate(sess.box.findings, 1):
+                lines.append(
+                    '  #{0:d} [{1:s} | basis={2:s} | stance={3:s} | '
+                    'cited={4:d}]: {5:s}'.format(
+                        idx, finding.status.value, finding.basis.value,
+                        finding.stance.value, len(finding.evidence),
+                        finding.summary,
+                    )
+                )
+                if finding.observed_facts:
+                    lines.append('    Observed facts:')
+                    for item in finding.observed_facts:
+                        lines.append('      - ' + item)
+                if finding.inferred_claims:
+                    lines.append(
+                        '    Inferred claims (label as inferred in report):'
+                    )
+                    for item in finding.inferred_claims:
+                        lines.append('      - ' + item)
+                if finding.caveats:
+                    lines.append('    Caveats:')
+                    for item in finding.caveats:
+                        lines.append('      - ' + item)
+        else:
+            lines.append('Recorded Findings: none yet.')
+
+        lines.append('')
+        if warnings:
+            lines.append('Audit Warnings ({0:d}):'.format(len(warnings)))
+            for warn in warnings:
+                lines.append('  - ' + warn)
+        else:
+            lines.append('Audit Warnings: none (0 issues flagged).')
+
+        lines.append('')
+        lines.append('Evidence Boundaries & Mandatory Report Caveats:')
+        if timelines:
+            for tl in timelines:
+                span = ''
+                if tl.get('first') or tl.get('last'):
+                    span = ' [{0} .. {1}]'.format(
+                        tl.get('first') or '?', tl.get('last') or '?',
+                    )
+                lines.append(
+                    '  - Timeline: {0} (events={1}){2}'.format(
+                        untrusted.mark(str(tl.get('name') or tl.get('id'))),
+                        tl.get('count', '?'),
+                        span,
+                    )
+                )
+        for label in visibility.get('missing_labels') or ():
+            lines.append('  - Not ingested: ' + label)
+        for caveat in visibility.get('caveats') or ():
+            lines.append('  - Caveat: ' + caveat)
+
+        return '\n'.join(lines)
 
     def _tool_annotate_events(self, args: dict[str, Any]) -> str:
         sess = self.session(str(args.get('sketch_id', '')))
@@ -558,6 +1014,15 @@ class GhostMCPServer:
             )
         return '; '.join(actions) + '.'
 
+    def _tool_check_clock_skew(self, args: dict[str, Any]) -> str:
+        sess = self.session(str(args.get('sketch_id', '')))
+        timelines = self._session_timelines(sess)
+        report = anti_forensics.detect_clock_skew(
+            sess.backend, schema=sess.schema, timelines=timelines,
+        )
+        sess.clock_skew = report
+        return report.format_text()
+
     def _tool_sketch_link(self, args: dict[str, Any]) -> str:
         sess = self.session(str(args.get('sketch_id', '')))
         query = str(args.get('query') or '')
@@ -576,7 +1041,9 @@ class GhostMCPServer:
             'check_coverage': self._tool_check_coverage,
             'recall_templates': self._tool_recall_templates,
             'record_finding': self._tool_record_finding,
+            'audit_session': self._tool_audit_session,
             'annotate_events': self._tool_annotate_events,
+            'check_clock_skew': self._tool_check_clock_skew,
             'sketch_link': self._tool_sketch_link,
         }
         handler = dispatch.get(name)

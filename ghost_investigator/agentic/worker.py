@@ -80,7 +80,20 @@ class InvestigateSubQuestion(llm_runtime.PromptSpec):
       the refs of the events that show it (copied from search
       results). Record again if later searches change the picture.
     - basis=observed only with cited events. Aggregates and reasoning
-      are basis=inferred.
+      are basis=inferred. Separate direct observed_facts from
+      inferred_claims and attach caveats when memory dumps, raw file
+      contents or decrypted network payloads are unavailable.
+    - Never infer application protocol from port number alone (port
+      443 is not HTTPS unless network:tls or app_proto confirms a
+      TLS handshake; otherwise report TCP/443 and T1095/T1571).
+    - Never quote plaintext commands or archive contents from
+      encrypted/opaque C2 traffic as observed facts; label timing or
+      size correlations explicitly as inferred.
+    - Never extrapolate sets with "etc." — run aggregate(count_by)
+      to report the exact distinct values.
+    - On NTFS, same-volume moves preserve $SI timestamps: check USN
+      rename, .partial and Downloads records before claiming a file
+      was originally downloaded directly into System32/Windows.
     - Set stance against the hypothesis as worded: events can refute
       it, and absence can support a hypothesis that something did
       not happen.
@@ -399,11 +412,18 @@ class AgenticSubQuestionRunner:
         schema = state.schema
         if not fields_json and schema is not None and self._fields_builder:
             fields_json = self._fields_builder(schema)
+        all_known: list[str] = []
+        known_fn = getattr(self._backend, 'known_fields', None)
+        if callable(known_fn):
+            try:
+                all_known = list(known_fn() or [])
+            except Exception:  # pylint: disable=broad-except
+                all_known = []
         box = toolbox.WorkerToolbox(
             self._backend, state.ref_ledger,
             schema_fields=[
                 f.name for f in (getattr(schema, 'key_fields', None) or [])
-            ] + _field_names(fields_json),
+            ] + _field_names(fields_json) + all_known,
             template_library=self._templates,
             schema_data_types=list(getattr(schema, 'data_sources', None)
                                    or []),

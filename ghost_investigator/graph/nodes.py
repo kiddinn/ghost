@@ -718,6 +718,10 @@ def compile_report(state: GraphState, ctx: RunContext) -> dict:
         hypotheses=list(state.hypotheses),
         verification_outcome=verification_outcome,
         overall_confidence=overall_confidence,
+        data_sources=(
+            list(state.schema.data_sources)
+            if state.schema is not None else None
+        ),
     )
     ctx.notify_fn('compile_report_done', {})
     logger.info(

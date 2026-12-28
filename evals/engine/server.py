@@ -100,6 +100,7 @@ class FakeServer:
         self.stars: dict[tuple[str, str], dict] = {}
         self.tags: dict[tuple[str, str], list[dict]] = {}
         self.comments: list[dict] = []
+        self.timeline_names: dict[str, str] = {}
         self.session = _Session(self)
 
     # -- scenario setup -----------------------------------------------
@@ -153,6 +154,21 @@ class FakeServer:
             })
         if path.startswith('/api/v1/sketches/') and path.count('/') == 5:
             return FakeResponse(404, {'detail': 'Sketch not found'})
+        if path == base + '/timelines/' and method == 'GET':
+            counts: dict[str, int] = {}
+            for ev in self.events:
+                tl_id = str(ev.get('timeline_id') or TIMELINE)
+                counts[tl_id] = counts.get(tl_id, 0) + 1
+            timelines = [
+                {
+                    'id': tl_id,
+                    'display_name': self.timeline_names.get(tl_id, tl_id),
+                    'num_events': count,
+                    'status': 'READY',
+                }
+                for tl_id, count in sorted(counts.items())
+            ]
+            return FakeResponse(200, {'timelines': timelines})
         if path == base + '/events/' and method == 'GET':
             return self._search(params)
         if path == base + '/events/count':

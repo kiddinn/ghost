@@ -1196,3 +1196,154 @@ class PlaybookLibrary:
                 )
             )
         return '\n'.join(lines)
+
+
+# --------------------------------------------------------------------
+# Evidence visibility matrix — deterministic classification of what
+# DFIR artifact classes are present vs. absent in a sketch so both
+# investigators and reports state explicit blind-spot caveats.
+# --------------------------------------------------------------------
+
+_VISIBILITY_RULES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (
+        'host_event_logs',
+        'Host event logs (EVTX / syslog / auditd)',
+        (
+            'windows:evtx', 'syslog', 'linux:audit', 'auditd',
+            'macos:unified_logging', 'asl:', 'winevt',
+        ),
+        'No host event logs ingested — process creation, logon, and '
+        'service-installation events cannot be observed directly.',
+    ),
+    (
+        'filesystem_timeline',
+        'Filesystem & USN journal timeline',
+        (
+            'fs:stat', 'fs:ntfs', 'ntfs:', 'filestat', 'mft', 'usn',
+        ),
+        'No filesystem or NTFS USN timeline ingested — file creation, '
+        'moves/renames, deletions, and timestomping cannot be verified.',
+    ),
+    (
+        'registry_and_persistence',
+        'Registry & persistence snapshots (Registry / Autoruns / cron)',
+        (
+            'windows:registry', 'windows:autoruns', 'autoruns',
+            'plist', 'launchd', 'cron', 'systemd', 'windows:task',
+        ),
+        'No registry or persistence snapshots ingested — Run keys, '
+        'services, and scheduled tasks may not be fully visible.',
+    ),
+    (
+        'execution_artifacts',
+        'Execution artifacts (Prefetch / Amcache / Shimcache / BAM)',
+        (
+            'windows:prefetch', 'amcache', 'appcompatcache', 'shimcache',
+            'userassist', 'bam:', 'srum', 'pca:',
+        ),
+        'No dedicated execution artifacts (Prefetch/Amcache/Shimcache) '
+        'ingested — program execution absence cannot be proven from '
+        'filesystem metadata alone.',
+    ),
+    (
+        'browser_and_shell',
+        'Browser history & interactive shell artifacts (LNK / JumpLists)',
+        (
+            'webhist', 'webcache', 'chrome:', 'firefox:', 'safari:',
+            'msie:', 'edge:', 'windows:lnk', 'olecf:dest_list',
+            'shellbags', 'recentdocs', 'windows:shell',
+        ),
+        'No browser or interactive shell artifacts (LNK/JumpLists/'
+        'WebCache) ingested — user file browsing and downloads may not '
+        'be directly observable.',
+    ),
+    (
+        'network_metadata',
+        'Network flow & protocol metadata (conn / HTTP / TLS / DNS / RDP)',
+        (
+            'network:', 'zeek:', 'bro:', 'suricata:', 'pcap:',
+            'netflow:', 'firewall:', 'proxy:',
+        ),
+        'No network flow or protocol logs ingested — external scans, '
+        'C2 beacons, and exfiltration channels cannot be verified from '
+        'network telemetry.',
+    ),
+    (
+        'packet_payloads_and_decryption',
+        'Full packet payloads / decrypted TLS or C2 streams',
+        (
+            'network:payload', 'pcap:decrypted', 'tls:decrypted',
+            'c2:decrypted',
+        ),
+        'No decrypted TLS/C2 streams or raw packet payloads ingested — '
+        'encrypted or opaque network transfers can only be attributed '
+        'by timing/size correlation (label as inferred, not observed).',
+    ),
+    (
+        'memory_forensics',
+        'Memory forensics (Volatility / process injection / live strings)',
+        (
+            'volatility:', 'memory:', 'memdump:', 'rekall:',
+        ),
+        'No memory forensics ingested — in-memory process injection, '
+        'process migration (e.g. spoolsv.exe), and unencrypted memory '
+        'strings cannot be observed directly.',
+    ),
+    (
+        'file_contents',
+        'Raw file contents & binary/script decompilation',
+        (
+            'file:content', 'artifact:extracted', 'openrelik:extract',
+        ),
+        'Timeline stores file metadata/hashes rather than raw file '
+        'contents — exact script payloads, archive contents, and '
+        'decompiled binary behavior require separate file extraction.',
+    ),
+)
+
+
+def assess_visibility(
+    data_sources: list[str] | tuple[str, ...],
+) -> dict[str, list[str]]:
+    """Classify sketch ``data_sources`` into present and missing DFIR tiers.
+
+    Deterministic, zero-LLM assessment that highlights evidence
+    boundaries (such as missing memory dumps, raw file contents, or
+    decrypted C2 payloads) so analysts and reports include explicit
+    caveats.
+
+    Args:
+        data_sources: ``data_type`` values present in the sketch.
+
+    Returns:
+        Dict with ``present`` (category keys), ``missing`` (category
+        keys), ``present_labels`` (human labels), ``missing_labels``
+        (human labels), and ``caveats`` (concise blind-spot strings).
+    """
+    lowered = [str(s).lower() for s in (data_sources or ()) if s]
+    present: list[str] = []
+    missing: list[str] = []
+    present_labels: list[str] = []
+    missing_labels: list[str] = []
+    caveats: list[str] = []
+
+    for key, label, prefixes, caveat in _VISIBILITY_RULES:
+        matched = any(
+            any(src.startswith(pref) or pref in src for pref in prefixes)
+            for src in lowered
+        )
+        if matched:
+            present.append(key)
+            present_labels.append(label)
+        else:
+            missing.append(key)
+            missing_labels.append(label)
+            caveats.append(caveat)
+
+    return {
+        'present': present,
+        'missing': missing,
+        'present_labels': present_labels,
+        'missing_labels': missing_labels,
+        'caveats': caveats,
+    }

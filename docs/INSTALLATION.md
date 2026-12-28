@@ -212,8 +212,9 @@ troubleshooting.
 To give any MCP-compatible AI agent (Antigravity, Claude Code, Cursor) direct
 access to Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`,
 `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`,
-`recall_templates`, `record_finding`, `annotate_events`, `sketch_link`), add
-the following to your MCP client configuration:
+`check_clock_skew`, `recall_templates`, `record_finding`, `audit_session`,
+`annotate_events`, `sketch_link`), add the following to your MCP client
+configuration:
 
 ```json
 {

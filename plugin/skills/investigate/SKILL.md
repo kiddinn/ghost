@@ -82,9 +82,17 @@ Render the investigation JSON (`overview`, `investigation`, `details`, `recommen
 - Hints while a run is going: `ghost --sketch-id <ID> --hint "<HINT>" --json-output`.
 - Side question while a run is going: `ghost --sketch-id <ID> --ask "<QUESTION>" --json-output`.
 
-## Step 5 — Report generation & attribution
+## Step 5 — Report generation, accuracy checklist & attribution
 
-Whenever you compile investigation findings into an external or shareable report (such as a Google Doc, Markdown document, or PDF), always include **`Prepared by Antigravity`** in the report header/disclaimer right next to the `Toolchain` field — for example:
+Whenever you compile investigation findings into an external or shareable report (such as a Google Doc, Markdown document, or PDF):
+
+1. **Run `audit_session` first (MCP mode):** Resolve or explicitly caveat every warning returned by `audit_session` before drafting the report.
+2. **Verify protocols, never guess from ports:** Do not label port 443 traffic as HTTPS (`T1071.001`) unless `network:tls` or `app_proto` confirms a TLS handshake; otherwise report `"TCP/443 (non-TLS / unverified)"` and map `T1571` / `T1095`.
+3. **Verify NTFS creation vs. move paths:** Same-volume NTFS moves preserve `$STANDARD_INFORMATION` timestamps; inspect USN `$J` rename, `.partial`, and `Downloads` records before stating a file was originally downloaded directly into `System32` / `Windows`.
+4. **No open-ended `"etc."` lists:** Run `tsq_aggregate(count_by)` to cite exact distinct port, host, or file sets.
+5. **Single canonical True UTC clock:** When both host and network timelines exist, run `check_clock_skew`, determine authoritative True UTC (via `TimeZoneInformation` / HTTP `Date:` / PCAP), and use **True UTC consistently across every section** (Chronology, IOCs, MITRE ATT&CK, and Notes), labeling any raw skewed host timestamp explicitly.
+6. **Separate Observed vs. Inferred & include Evidence Boundaries:** Explicitly qualify timing/size correlations over opaque/encrypted C2 traffic as *inferred* (not direct plaintext observation). Keep scope titles honest to what was investigated (do not claim a "full end-to-end attack lifecycle" or "complete eradication IOCs" without sweeping Autoruns / Run keys and all hosts), and always include an **Evidence Boundaries & Caveats** section listing artifact classes not ingested (e.g. memory dumps, raw file contents, decrypted payloads).
+7. **Attribution disclaimer:** Always include **`Prepared by Antigravity`** in the report header/disclaimer right next to the `Toolchain` field — for example:
 
 ```
 Date: YYYY-MM-DD  •  Sketch: <ID>  •  Toolchain: Timesketch + Ghost Forensics MCP  •  Prepared by Antigravity

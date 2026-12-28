@@ -568,3 +568,51 @@ class TestApplyTamperingGate:
         assert (
             result.tampering_risk.evidence_summary == 'high'
         )
+
+
+class TestVisibilityAndClockSkew:
+
+    def test_assess_visibility_classifies_present_and_missing_tiers(self):
+        from ghost_investigator.forensic_knowledge import assess_visibility
+
+        vis = assess_visibility([
+            'windows:evtx:record', 'fs:ntfs:usn_change',
+            'windows:autoruns:entry', 'network:conn',
+        ])
+        assert 'host_event_logs' in vis['present']
+        assert 'filesystem_timeline' in vis['present']
+        assert 'registry_and_persistence' in vis['present']
+        assert 'network_metadata' in vis['present']
+        assert 'memory_forensics' in vis['missing']
+        assert 'packet_payloads_and_decryption' in vis['missing']
+        assert 'file_contents' in vis['missing']
+        assert any('memory' in c.lower() for c in vis['caveats'])
+
+    def test_detect_clock_skew_aligned_clocks_reports_no_skew(self):
+        from ghost_investigator import anti_forensics
+        from ghost_investigator.backends.timesketch import (
+            backend as ts_backend,
+            client as ts_client,
+        )
+        from tests import timesketch_fake as fake
+
+        host_ev = fake.event(
+            'e001', 'NTFS CREATE tool.exe', '2020-09-19T02:24:07.200000Z',
+            data_type='fs:ntfs:usn_change',
+        )
+        host_ev['timeline_id'] = 'tl-host'
+        net_ev = fake.event(
+            'e002', 'GET http://example.test/tool.exe',
+            '2020-09-19T02:24:07.000000Z',
+            data_type='network:http', uri='/tool.exe',
+        )
+        net_ev['timeline_id'] = 'tl-net'
+        srv = fake.FakeServer([host_ev, net_ev], evaluate=True)
+        client = ts_client.Client(
+            'https://ts.example', fake.API_KEY, session=srv.session, backoff=0,
+        )
+        backend = ts_backend.TimesketchBackend(client, fake.SKETCH)
+        report = anti_forensics.detect_clock_skew(backend)
+        assert report.skew_detected is False
+        assert report.median_offset_seconds is not None
+        assert abs(report.median_offset_seconds) < 1.0

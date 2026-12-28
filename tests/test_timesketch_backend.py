@@ -462,6 +462,66 @@ class TestSchema:
         schema = _backend(server).describe_schema()
         assert schema['time_range'] == {}
 
+    def test_describe_schema_prioritizes_dfir_fields_and_keeps_all_fields(self):
+        attrs = {'aaa_{0:02d}'.format(i): 'v' for i in range(55)}
+        attrs.update({
+            'dst_ip': '203.78.103.109',
+            'dst_port': '443',
+            'executable': 'COREUPDATER.EXE',
+            'registry_key': 'Run',
+            'username': 'Administrator',
+        })
+        ev = fake.event(
+            'e001', 'flow', '2026-01-01T00:00:00.000000Z',
+            data_type='network:conn', **attrs,
+        )
+        server = fake.FakeServer([ev], evaluate=True)
+        schema = _backend(server, max_fields=10).describe_schema()
+        sampled = {fld['name'] for fld in schema['fields']}
+        assert {'dst_ip', 'dst_port', 'executable', 'registry_key',
+                'username'} <= sampled
+        assert len(schema['all_fields']) == 62  # 60 attrs + data_type + message
+        assert 'aaa_54' in schema['all_fields']
+        vis = schema['visibility']
+        assert 'network_metadata' in vis['present']
+        assert 'memory_forensics' in vis['missing']
+        assert 'packet_payloads_and_decryption' in vis['missing']
+
+    def test_describe_timelines_merges_metadata_and_bounds(self):
+        ev_host = fake.event(
+            'e001', 'evtx', '2020-09-19T03:20:00.000000Z',
+            data_type='windows:evtx:record',
+        )
+        ev_host['timeline_id'] = 'tl-host'
+        ev_pcap = fake.event(
+            'e002', 'pcap', '2020-09-18T21:58:10.000000Z',
+            data_type='network:conn',
+        )
+        ev_pcap['timeline_id'] = 'tl-pcap'
+        server = fake.FakeServer([ev_host, ev_pcap])
+        server.timeline_names = {
+            'tl-host': 'e01dc01.plaso',
+            'tl-pcap': 'case001.pcap',
+        }
+        server.table(
+            '| stats count() as n, min(timestamp) as first, '
+            'max(timestamp) as last by timeline_id',
+            ['timeline_id', 'n', 'first', 'last'],
+            [
+                ['tl-host', 100, '2020-09-19T03:00:00Z',
+                 '2020-09-19T05:00:00Z'],
+                ['tl-pcap', 50, '2020-09-18T21:58:10Z',
+                 '2020-09-19T05:38:47Z'],
+            ],
+        )
+        timelines = _backend(server).describe_timelines()
+        assert [t['name'] for t in timelines] == [
+            'e01dc01.plaso', 'case001.pcap',
+        ]
+        assert timelines[1]['first'] == '2020-09-18T21:58:10Z'
+        assert timelines[1]['last'] == '2020-09-19T05:38:47Z'
+        assert timelines[0]['count'] == 100
+
 
 class TestWrites:
 

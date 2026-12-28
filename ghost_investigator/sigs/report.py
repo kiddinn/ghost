@@ -158,6 +158,20 @@ class CompileReport(PromptSpec):
     list, the findings, and the verifier outcome -- the LLM
     only writes the prose metadata that surrounds it.
 
+    Reporting discipline:
+    - Distinguish directly observed facts from timing/size
+      correlations or inferences over opaque/encrypted streams.
+    - Use ONE canonical True UTC clock consistently across the
+      summary and recommendations; explicitly label any skewed
+      host clock.
+    - Keep scope honest: do not claim a full end-to-end attack
+      lifecycle or complete eradication IOC list when only a
+      targeted question or subset of persistence mechanisms was
+      investigated.
+    - Note missing artifact classes (e.g. memory dumps, raw file
+      contents, decrypted payloads) in unanswered_aspects when
+      they limit confidence.
+
     Inputs include a per-hypothesis JSON summary so the
     executive summary can reflect the actual outcome
     distribution (proved / disproved / inconclusive) and the

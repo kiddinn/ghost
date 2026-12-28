@@ -11,7 +11,7 @@ or API keys are stored in the repository.
 
 | Capability | How it works | Best for |
 |---|---|---|
-| **MCP server (`ghost-forensics`)** | Exposes 10 guarded DFIR tools directly to Antigravity over JSON-RPC 2.0 stdio | Interactive, conversational investigations where Antigravity drives Timesketch queries directly, pivots across timelines, checks coverage, and combines findings with other tools (e.g., Google Docs reports) |
+| **MCP server (`ghost-forensics`)** | Exposes 12 guarded DFIR tools directly to Antigravity over JSON-RPC 2.0 stdio | Interactive, conversational investigations where Antigravity drives Timesketch queries directly, pivots across timelines, checks coverage/clock skew, runs pre-report audits, and combines findings with other tools (e.g., Google Docs reports) |
 | **Batch skill (`/investigate`)** | Shells out to `ghost --json-output` to run Ghost's own Planner–Worker–Verifier pipeline | Autonomous multi-agent runs with Ghost's configured LLM models, checkpointing (`--resume`), and built-in judicial verification |
 
 Both modes enforce Ghost's forensic guardrails (`untrusted.mark` prompt-injection
@@ -105,18 +105,20 @@ from your Timesketch URL (`/sketch/<sketch_id>`):
 - *"Did the attacker exfiltrate any sensitive files? If so, what exact time and over what channel?"*
 - *"Tag the key exfiltration events in Timesketch and write up the findings into a Google Doc."*
 
-Under the hood, Antigravity calls the 10 guarded `ghost-forensics` MCP tools:
+Under the hood, Antigravity calls the 12 guarded `ghost-forensics` MCP tools:
 
 | Tool | Purpose |
 |---|---|
-| `describe_sketch` | Inspect sketch event count, time bounds, data types, and sample fields |
+| `describe_sketch` | Inspect per-timeline event counts and exact timestamp bounds, data types, evidence visibility caveats (missing artifact classes), DFIR-prioritized fields (`field_filter` searches all fields), and TSQ syntax traps |
 | `tsq_search` | Execute TSQ queries (auto-repaired for Lucene habits) returning capped, untrusted-marked summaries |
 | `tsq_aggregate` | Run counts, top-N breakdowns, distinct counts, and time histograms without pulling raw rows |
 | `field_stats` | Inspect distinct counts and top values for a specific field |
 | `fetch_events` | Retrieve full selected fields for specific event references (`collection/event_id`) |
 | `check_coverage` | Verify whether named `data_type`s are ingested and their time span (required before absence claims) |
+| `check_clock_skew` | Inspect Windows `TimeZoneInformation` and correlate host vs. network anchors (HTTP downloads, RDP logons, HTTP `Date:` headers) to detect clock skew and establish authoritative True UTC |
 | `recall_templates` | Look up proven forensic query templates (built-in, Sigma, LOLDrivers) by keyword or MITRE ID |
-| `record_finding` | Record a structured finding with code-enforced `RefLedger` citation checks and coverage validation |
+| `record_finding` | Record a structured finding with `RefLedger` citation checks, coverage validation, separated `observed_facts` vs `inferred_claims`, and `caveats` |
+| `audit_session` | Run a deterministic pre-report audit flagging port-vs-TLS mismatches, opaque C2 payload overclaims, unswept Autoruns/Run persistence, unverified NTFS move paths, `"etc."` enumerations, and unchecked clock skew, plus mandatory Evidence Boundaries caveats |
 | `annotate_events` | Apply agent tags (`by_agent: true`), stars, or comments to cited events in Timesketch |
 | `sketch_link` | Generate clickable Timesketch UI links pre-filtered to a TSQ query |
 
@@ -186,4 +188,4 @@ agy plugin install /path/to/ghost/plugin
 | MCP server fails to start / `ModuleNotFoundError: ghost_investigator` | `GHOST_PYTHON` points to the system Python instead of your virtualenv. Set it to `/path/to/ghost/.venv/bin/python`. |
 | `HTTP 401` / `Timesketch API key rejected or expired` | Verify `TIMESKETCH_API_KEY` is a valid `tak_...` key and has not expired. Confirm `TIMESKETCH_SERVER_URL` points to the API port (e.g. `:5100`), not the web UI port (`:3100`). |
 | `Sketch ID must be 10 characters` | Pass the 10-character public ID from `/sketch/<id>` (e.g. `r9vjb6fdsk`), not a legacy integer sketch ID. |
-| Tool mentions a field is not in `describe_sketch` | `describe_sketch` returns up to `schema_max_fields` (default 50) fields alphabetically. Use `field_stats` or `tsq_search` to query additional fields present in ClickHouse. |
+| Need to find a field beyond the top 50 sampled in `describe_sketch` | `describe_sketch` prioritizes 50 DFIR-relevant fields out of all sketch fields; pass `field_filter` (e.g. `field_filter="port"`) to list every matching field across the entire sketch. |

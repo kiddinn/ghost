@@ -84,6 +84,9 @@ class RecordedFinding:
     derived_from: list[str]
     claimed_basis: EvidenceBasis
     stance: HypothesisStance = HypothesisStance.UNCLEAR
+    observed_facts: list[str] = dataclasses.field(default_factory=list)
+    inferred_claims: list[str] = dataclasses.field(default_factory=list)
+    caveats: list[str] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -512,6 +515,9 @@ class WorkerToolbox:
         absent_data_types: list[str] | None = None,
         derived_from: list[str] | None = None,
         stance: str = 'unclear',
+        observed_facts: list[str] | None = None,
+        inferred_claims: list[str] | None = None,
+        caveats: list[str] | None = None,
     ) -> str:
         """Record a finding. Call it as soon as you establish something.
 
@@ -541,6 +547,14 @@ class WorkerToolbox:
                 claims happened) or ``unclear``. Judge against the
                 hypothesis wording: absence supports a hypothesis
                 that something did NOT happen.
+            observed_facts: Optional list of facts directly visible in
+                the cited event fields (no extrapolation).
+            inferred_claims: Optional list of timing/size correlations
+                or attributions not directly visible in plaintext logs
+                or decrypted payloads (must be labeled inferred in
+                reports).
+            caveats: Optional list of missing-source or scope caveats
+                that qualify this finding.
 
         Returns:
             What was recorded, and why the basis changed if it did.
@@ -614,15 +628,37 @@ class WorkerToolbox:
                 're-check that would find the event if it happened - a '
                 'different field, data type or wording - then call '
                 'record_finding again.')
+        clean_observed = [
+            str(item).strip() for item in (observed_facts or [])
+            if str(item).strip()
+        ]
+        clean_inferred = [
+            str(item).strip() for item in (inferred_claims or [])
+            if str(item).strip()
+        ]
+        clean_caveats = [
+            str(item).strip() for item in (caveats or [])
+            if str(item).strip()
+        ]
         self.findings.append(RecordedFinding(
             status=status_value, basis=settled, summary=str(summary),
             evidence=lines, derived_from=list(derived_from or []),
             claimed_basis=claimed,
             stance=_STANCE_NAMES.get(
                 str(stance).lower().strip(), HypothesisStance.UNCLEAR),
+            observed_facts=clean_observed,
+            inferred_claims=clean_inferred,
+            caveats=clean_caveats,
         ))
         note = 'Recorded ({0:s}, {1:s}, {2:d} cited event(s)).'.format(
             status_value.value, settled.value, len(lines))
+        if clean_inferred:
+            note += (
+                ' Includes {0:d} inferred claim(s) — label them explicitly '
+                'as inferred (not direct observation) in reports.'
+            ).format(len(clean_inferred))
+        if clean_caveats:
+            note += ' Recorded {0:d} caveat(s).'.format(len(clean_caveats))
         if unknown:
             note += (' {0:d} cited ref(s) were not in any search result '
                      'and were dropped.'.format(unknown))

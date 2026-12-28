@@ -231,6 +231,27 @@ class VerifyFindings(PromptSpec):
       as primary evidence on par with cited events: a finding
       grounded in such a block is GROUNDED even with no evidence
       items, because the artefact extraction is the evidence.
+    - Protocol attribution from port number alone is UNSUPPORTED:
+      claiming a flow is HTTPS or T1071.001 solely because it uses
+      port 443 (without a cited TLS handshake or application-layer
+      protocol record) exceeds the evidence; direct a check of
+      ``network:tls`` or mapping to raw TCP (T1095 / T1571).
+    - Plaintext command or file-content claims over encrypted or
+      opaque C2 streams (without a decrypted stream or
+      ``[Extracted via ...]`` artefact) are UNSUPPORTED unless
+      explicitly qualified as inferred from timing/size correlation.
+    - Open-ended enumerations such as ``etc.`` for scanned ports,
+      files or hosts without an aggregate count over the exact set
+      are UNSUPPORTED.
+    - On NTFS, ``$STANDARD_INFORMATION`` timestamps survive
+      same-volume moves: claiming a file was originally downloaded
+      directly into ``System32`` or ``Windows`` without checking
+      USN rename, ``.partial`` or ``Downloads`` records is
+      UNSUPPORTED when USN data is present.
+    - Scope honesty: claiming a complete end-to-end attack
+      lifecycle or full eradication IOC list without sweeping all
+      ingested persistence categories (e.g. Autoruns and Run keys)
+      is UNSUPPORTED.
     """
 
     findings: str = InputField(

@@ -404,7 +404,7 @@ agy plugin install /path/to/ghost/plugin
 
 Then enable **Ghost Forensics** in **Plugins > Installed** (or `/plugin`) and fill in the UI-prompted variables (`GHOST_PYTHON`, `TIMESKETCH_SERVER_URL`, `TIMESKETCH_API_KEY`). See [`docs/ANTIGRAVITY.md`](docs/ANTIGRAVITY.md) for the full installation, configuration, usage, and troubleshooting guide (and [`plugin/README.md`](plugin/README.md) for the quickstart).
 
-2. **MCP stdio server (`ghost-mcp`)** — exposes Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `recall_templates`, `record_finding`, `annotate_events`, `sketch_link`) directly over JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement. Register it in your MCP client config:
+2. **MCP stdio server (`ghost-mcp`)** — exposes Ghost's guarded forensic tools (`describe_sketch`, `tsq_search`, `tsq_aggregate`, `field_stats`, `fetch_events`, `check_coverage`, `check_clock_skew`, `recall_templates`, `record_finding`, `audit_session`, `annotate_events`, `sketch_link`) directly over JSON-RPC 2.0 stdio with `untrusted.mark`, TSQ Lucene-habit sanitization, `RefLedger` citation checks, and `coverage()` absence enforcement. Register it in your MCP client config:
 
 ```json
 {

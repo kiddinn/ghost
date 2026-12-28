@@ -30,16 +30,21 @@ a noisy detector without disabling the rest.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
+import email.utils
 import logging
 import re
+import statistics
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from ghost_investigator import backends
 from ghost_investigator import evidence
+from ghost_investigator import untrusted
+from ghost_investigator.backends import base
 from ghost_investigator.backends import filters
 from ghost_investigator.identity import canonicalize
 from ghost_investigator.sigs.common_models import (
@@ -780,3 +785,488 @@ def _apply_per_kind_cap(
             drops, cap,
         )
     return capped
+
+
+# --------------------------------------------------------------------
+# Deterministic clock-skew & timezone-anchor detection
+# --------------------------------------------------------------------
+
+_ACTIVE_BIAS_RE = re.compile(r'ActiveTimeBias:\s*(-?\d+)')
+_BIAS_RE = re.compile(r'(?<!Active)(?<!Daylight)(?<!Standard)Bias:\s*(-?\d+)')
+_TZ_KEY_NAME_RE = re.compile(
+    r'TimeZoneKeyName:\s*([A-Za-z0-9 _/+()-]+?)(?:\s+[A-Z][A-Za-z]+:|$)'
+)
+_HTTP_FILE_RE = re.compile(
+    r'/([A-Za-z0-9._-]+\.(?:exe|dll|zip|ps1|msi|bat|7z|rar|pdf|docx|sh))'
+    r'(?:[?&#\s"\']|$)',
+    re.IGNORECASE,
+)
+_HTTP_DATE_HDR_RE = re.compile(
+    r'\bDate:\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+'
+    r'\d{2}:\d{2}:\d{2}\s+GMT)\b'
+)
+_IPV4_RE = re.compile(r'\b(?:\d{1,3}\.){3}\d{1,3}\b')
+_MAX_CORRELATION_WINDOW_S = 14 * 3600
+_MIN_SIGNIFICANT_SKEW_S = 60.0
+_HOST_DATA_PREFIXES = (
+    'windows:evtx', 'fs:ntfs', 'fs:stat', 'windows:registry',
+    'windows:prefetch', 'windows:lnk', 'windows:webcache',
+)
+_NET_DATA_PREFIXES = (
+    'network:http', 'network:rdp', 'network:conn', 'network:tls',
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class TimezoneRecord:
+    """One Windows ``TimeZoneInformation`` entry observed in a timeline."""
+
+    timeline_id: str
+    timeline_name: str
+    timezone_key_name: str
+    active_time_bias_min: int
+    standard_bias_min: int | None = None
+    hostname: str = ''
+
+    @property
+    def utc_offset_label(self) -> str:
+        """Format ``ActiveTimeBias`` as ``UTC±HH:MM`` (Windows bias is -offset)."""
+        offset_min = -self.active_time_bias_min
+        sign = '+' if offset_min >= 0 else '-'
+        hours, mins = divmod(abs(offset_min), 60)
+        return 'UTC{0:s}{1:02d}:{2:02d}'.format(sign, hours, mins)
+
+
+@dataclasses.dataclass(frozen=True)
+class ClockDelta:
+    """Observed timestamp difference between a host and network anchor."""
+
+    host_timeline_id: str
+    host_timeline_name: str
+    network_timeline_id: str
+    network_timeline_name: str
+    anchor: str
+    host_timestamp: str
+    network_timestamp: str
+    offset_seconds: float
+
+
+@dataclasses.dataclass
+class ClockSkewReport:
+    """Result of deterministic clock-skew and timezone anchor inspection."""
+
+    timezones: list[TimezoneRecord] = dataclasses.field(default_factory=list)
+    deltas: list[ClockDelta] = dataclasses.field(default_factory=list)
+    http_date_checks: list[str] = dataclasses.field(default_factory=list)
+    median_offset_seconds: float | None = None
+    skew_detected: bool = False
+    advisories: list[str] = dataclasses.field(default_factory=list)
+
+    def format_text(self) -> str:
+        """Render a concise plain-text report suitable for MCP or prompts."""
+        lines: list[str] = ['Clock Skew & Timezone Anchor Check']
+        if self.timezones:
+            lines.append('Windows TimeZoneInformation observed:')
+            for tz in self.timezones:
+                host_tag = ' ({0:s})'.format(tz.hostname) if tz.hostname else ''
+                lines.append(
+                    '  - {0:s}{1:s}: {2:s} '
+                    '(ActiveTimeBias={3:d} min -> {4:s})'.format(
+                        tz.timeline_name, host_tag,
+                        untrusted.mark(tz.timezone_key_name or 'unknown'),
+                        tz.active_time_bias_min, tz.utc_offset_label,
+                    )
+                )
+        else:
+            lines.append(
+                'Windows TimeZoneInformation: none found in sketch.'
+            )
+
+        if self.http_date_checks:
+            lines.append('HTTP Date header UTC checks:')
+            for note in self.http_date_checks:
+                lines.append('  - ' + note)
+
+        if self.deltas:
+            lines.append(
+                'Cross-timeline correlation anchors '
+                '(host_ts - network_ts):'
+            )
+            for delta in self.deltas[:8]:
+                lines.append(
+                    '  - anchor={0:s}: host ({1:s}) {2:s} vs '
+                    'network ({3:s}) {4:s} -> {5:+.1f}s ({6:+.2f} min)'.format(
+                        delta.anchor,
+                        delta.host_timeline_name, delta.host_timestamp,
+                        delta.network_timeline_name, delta.network_timestamp,
+                        delta.offset_seconds, delta.offset_seconds / 60.0,
+                    )
+                )
+        else:
+            lines.append(
+                'Cross-timeline anchors: no overlapping host/network '
+                'correlation pairs found.'
+            )
+
+        if self.median_offset_seconds is not None:
+            lines.append(
+                'Median host-vs-network offset: {0:+.1f}s ({1:+.2f} min) '
+                '[skew_detected={2!s}]'.format(
+                    self.median_offset_seconds,
+                    self.median_offset_seconds / 60.0,
+                    self.skew_detected,
+                )
+            )
+        if self.advisories:
+            lines.append('Advisories:')
+            for advisory in self.advisories:
+                lines.append('  - ' + advisory)
+        return '\n'.join(lines)
+
+
+def _timeline_name_map(
+    timelines: list[dict[str, Any]] | None,
+) -> dict[str, str]:
+    """Map ``timeline_id -> display name``."""
+    out: dict[str, str] = {}
+    for item in timelines or ():
+        tl_id = str(item.get('id') or '').strip()
+        if tl_id:
+            out[tl_id] = str(item.get('name') or tl_id)
+    return out
+
+
+def _safe_backend_search(
+    backend: base.SearchBackend,
+    expr: filters.FilterExpr,
+    *,
+    return_fields: list[str] | None = None,
+    limit: int = 30,
+) -> base.SearchResult | None:
+    """Run a backend filter search, returning None on backend errors."""
+    try:
+        return backend.search(
+            expr, return_fields=return_fields, limit=limit,
+        )
+    except Exception as exception:  # pylint: disable=broad-except
+        logger.warning('Clock-skew query failed: %s', exception)
+        return None
+
+
+def _collect_timezones(
+    backend: base.SearchBackend,
+    tl_names: dict[str, str],
+) -> list[TimezoneRecord]:
+    """Extract Windows ``TimeZoneInformation`` records from the sketch."""
+    res = _safe_backend_search(
+        backend,
+        filters.Text('ActiveTimeBias', field='message'),
+        return_fields=['hostname', 'data_type'],
+        limit=30,
+    )
+    if res is None or res.frame.empty:
+        return []
+    seen: set[tuple[str, str, int]] = set()
+    records: list[TimezoneRecord] = []
+    for ref, (_, row) in zip(res.refs, res.frame.iterrows()):
+        msg = _coerce_str(row.get('message'))
+        bias_match = _ACTIVE_BIAS_RE.search(msg)
+        if not bias_match:
+            continue
+        active_bias = int(bias_match.group(1))
+        std_match = _BIAS_RE.search(msg)
+        std_bias = int(std_match.group(1)) if std_match else None
+        key_match = _TZ_KEY_NAME_RE.search(msg)
+        tz_name = key_match.group(1).strip() if key_match else ''
+        tl_id = ref.collection
+        dedup_key = (tl_id, tz_name, active_bias)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        records.append(TimezoneRecord(
+            timeline_id=tl_id,
+            timeline_name=tl_names.get(tl_id, tl_id),
+            timezone_key_name=tz_name,
+            active_time_bias_min=active_bias,
+            standard_bias_min=std_bias,
+            hostname=_row_first(row, 'hostname', 'computer_name'),
+        ))
+    return records
+
+
+def _row_timestamp(row: pd.Series) -> tuple[str, datetime.datetime | None]:
+    """Extract ISO timestamp string and parsed datetime from a result row."""
+    raw = _row_first(row, 'datetime', 'timestamp')
+    return raw, _parse_iso(raw)
+
+
+def _correlate_http_downloads(
+    backend: base.SearchBackend,
+    tl_names: dict[str, str],
+) -> tuple[list[ClockDelta], list[str]]:
+    """Correlate HTTP file downloads against host filesystem events."""
+    http_res = _safe_backend_search(
+        backend,
+        filters.all_of(
+            filters.eq('data_type', 'network:http'),
+            filters.Or((
+                filters.Text('.exe', field='message'),
+                filters.Text('.zip', field='message'),
+                filters.Text('.ps1', field='message'),
+                filters.Text('.msi', field='message'),
+            )),
+        ),
+        return_fields=['uri', 'url', 'host', 'src_ip', 'dst_ip'],
+        limit=50,
+    )
+    if http_res is None or http_res.frame.empty:
+        http_res = _safe_backend_search(
+            backend,
+            filters.eq('data_type', 'network:http'),
+            return_fields=['uri', 'url', 'host', 'src_ip', 'dst_ip'],
+            limit=50,
+        )
+    if http_res is None or http_res.frame.empty:
+        return [], []
+
+    file_hits: dict[str, tuple[str, list[tuple[str, datetime.datetime]]]] = {}
+    date_checks: list[str] = []
+    for ref, (_, row) in zip(http_res.refs, http_res.frame.iterrows()):
+        ts_str, net_dt = _row_timestamp(row)
+        if net_dt is None:
+            continue
+        msg = _coerce_str(row.get('message'))
+        uri = _row_first(row, 'uri', 'url')
+        hdr_match = _HTTP_DATE_HDR_RE.search(msg)
+        if hdr_match and len(date_checks) < 3:
+            try:
+                hdr_dt = email.utils.parsedate_to_datetime(hdr_match.group(1))
+                diff_s = (net_dt - hdr_dt).total_seconds()
+                date_checks.append(
+                    'HTTP Date header ({0:s}) vs event ({1:s}) '
+                    'in {2:s}: delta={3:+.1f}s'.format(
+                        hdr_match.group(1), ts_str,
+                        tl_names.get(ref.collection, ref.collection), diff_s,
+                    )
+                )
+            except (TypeError, ValueError):
+                pass
+        match = _HTTP_FILE_RE.search(uri) or _HTTP_FILE_RE.search(msg)
+        if not match:
+            continue
+        fname = match.group(1)
+        key = fname.lower()
+        if key not in file_hits:
+            if len(file_hits) >= 4:
+                continue
+            file_hits[key] = (fname, [])
+        if len(file_hits[key][1]) < 8:
+            file_hits[key][1].append((ref.collection, net_dt))
+
+    deltas: list[ClockDelta] = []
+    for fname, net_events in list(file_hits.values())[:3]:
+        host_res = _safe_backend_search(
+            backend,
+            filters.Text(fname, field='message'),
+            return_fields=['data_type', 'filename'],
+            limit=40,
+        )
+        if host_res is None or host_res.frame.empty:
+            continue
+        net_tls = {tl for tl, _ in net_events}
+        best_by_tl: dict[str, tuple[float, str, str, str]] = {}
+        for ref, (_, row) in zip(host_res.refs, host_res.frame.iterrows()):
+            if ref.collection in net_tls:
+                continue
+            dt_val = _coerce_str(row.get('data_type')).lower()
+            if dt_val.startswith('network:'):
+                continue
+            host_str, host_dt = _row_timestamp(row)
+            if host_dt is None:
+                continue
+            for net_tl, net_dt in net_events:
+                diff_s = (host_dt - net_dt).total_seconds()
+                if abs(diff_s) > _MAX_CORRELATION_WINDOW_S:
+                    continue
+                prev = best_by_tl.get(ref.collection)
+                if prev is None or abs(diff_s) < abs(prev[0]):
+                    best_by_tl[ref.collection] = (
+                        diff_s, host_str, net_tl, net_dt.isoformat(),
+                    )
+        for host_tl, (diff_s, host_str, net_tl, net_iso) in best_by_tl.items():
+            deltas.append(ClockDelta(
+                host_timeline_id=host_tl,
+                host_timeline_name=tl_names.get(host_tl, host_tl),
+                network_timeline_id=net_tl,
+                network_timeline_name=tl_names.get(net_tl, net_tl),
+                anchor='http_download:{0:s}'.format(fname),
+                host_timestamp=host_str,
+                network_timestamp=net_iso,
+                offset_seconds=diff_s,
+            ))
+    return deltas, date_checks
+
+
+def _correlate_rdp_logons(
+    backend: base.SearchBackend,
+    tl_names: dict[str, str],
+) -> list[ClockDelta]:
+    """Correlate ``network:rdp`` flows against Windows EVTX logon records."""
+    rdp_res = _safe_backend_search(
+        backend,
+        filters.eq('data_type', 'network:rdp'),
+        return_fields=['src_ip', 'dst_ip'],
+        limit=30,
+    )
+    if rdp_res is None or rdp_res.frame.empty:
+        return []
+    first_by_ip: dict[str, tuple[str, datetime.datetime]] = {}
+    for ref, (_, row) in zip(rdp_res.refs, rdp_res.frame.iterrows()):
+        _, net_dt = _row_timestamp(row)
+        if net_dt is None:
+            continue
+        ip = _row_first(row, 'src_ip', 'source_ip')
+        if not ip:
+            match = _IPV4_RE.search(_coerce_str(row.get('message')))
+            ip = match.group(0) if match else ''
+        if not ip or ip in first_by_ip:
+            continue
+        first_by_ip[ip] = (ref.collection, net_dt)
+        if len(first_by_ip) >= 2:
+            break
+
+    deltas: list[ClockDelta] = []
+    for ip, (net_tl, net_dt) in first_by_ip.items():
+        evtx_res = _safe_backend_search(
+            backend,
+            filters.all_of(
+                filters.eq('data_type', 'windows:evtx:record'),
+                filters.Text(ip, field='message'),
+            ),
+            return_fields=['event_identifier', 'data_type'],
+            limit=30,
+        )
+        if evtx_res is None or evtx_res.frame.empty:
+            continue
+        best_by_tl: dict[str, tuple[float, str]] = {}
+        for ref, (_, row) in zip(evtx_res.refs, evtx_res.frame.iterrows()):
+            if ref.collection == net_tl:
+                continue
+            host_str, host_dt = _row_timestamp(row)
+            if host_dt is None:
+                continue
+            diff_s = (host_dt - net_dt).total_seconds()
+            if abs(diff_s) > _MAX_CORRELATION_WINDOW_S:
+                continue
+            prev = best_by_tl.get(ref.collection)
+            if prev is None or abs(diff_s) < abs(prev[0]):
+                best_by_tl[ref.collection] = (diff_s, host_str)
+        for host_tl, (diff_s, host_str) in best_by_tl.items():
+            deltas.append(ClockDelta(
+                host_timeline_id=host_tl,
+                host_timeline_name=tl_names.get(host_tl, host_tl),
+                network_timeline_id=net_tl,
+                network_timeline_name=tl_names.get(net_tl, net_tl),
+                anchor='rdp_ip:{0:s}'.format(ip),
+                host_timestamp=host_str,
+                network_timestamp=net_dt.isoformat(),
+                offset_seconds=diff_s,
+            ))
+    return deltas
+
+
+def detect_clock_skew(
+    backend: base.SearchBackend,
+    *,
+    schema: dict[str, Any] | None = None,
+    timelines: list[dict[str, Any]] | None = None,
+) -> ClockSkewReport:
+    """Detect timezone configuration and cross-timeline clock skew.
+
+    Inspects Windows ``TimeZoneInformation`` registry entries and, when
+    both host and network timelines exist, correlates matching HTTP
+    downloads and RDP sessions to measure ``host_ts - network_ts`` and
+    establish which clock is authoritative True UTC.
+
+    Args:
+        backend: Active ``SearchBackend`` for the sketch.
+        schema: Optional schema dict from ``describe_schema()``.
+        timelines: Optional per-timeline metadata from
+            ``describe_timelines()``.
+
+    Returns:
+        Structured ``ClockSkewReport``.
+    """
+    tl_names = _timeline_name_map(timelines)
+    sources = [str(s).lower() for s in ((schema or {}).get('data_sources') or ())]
+    has_host = not sources or any(
+        any(src.startswith(p) for p in _HOST_DATA_PREFIXES) for src in sources
+    )
+    has_net = not sources or any(
+        any(src.startswith(p) for p in _NET_DATA_PREFIXES) for src in sources
+    )
+
+    timezones = _collect_timezones(backend, tl_names) if has_host else []
+    deltas: list[ClockDelta] = []
+    date_checks: list[str] = []
+
+    if has_host and has_net:
+        http_deltas, date_checks = _correlate_http_downloads(backend, tl_names)
+        deltas.extend(http_deltas)
+        if len(deltas) < 2:
+            deltas.extend(_correlate_rdp_logons(backend, tl_names))
+
+    median_offset: float | None = None
+    skew_detected = False
+    advisories: list[str] = []
+
+    if deltas:
+        median_offset = float(
+            statistics.median(d.offset_seconds for d in deltas)
+        )
+        skew_detected = abs(median_offset) >= _MIN_SIGNIFICANT_SKEW_S
+
+    if skew_detected and median_offset is not None:
+        direction = 'fast (ahead of)' if median_offset > 0 else 'slow (behind)'
+        mins = abs(median_offset) / 60.0
+        advisories.append(
+            'Significant clock skew detected: host timeline timestamps are '
+            '~{0:.1f} min ({1:+.1f}s) {2:s} network/PCAP timestamps.'.format(
+                mins, median_offset, direction,
+            )
+        )
+        if timezones:
+            tz_summary = ', '.join(dict.fromkeys(
+                '{0:s} ({1:s})'.format(
+                    tz.timezone_key_name or 'unknown', tz.utc_offset_label,
+                )
+                for tz in timezones
+            ))
+            advisories.append(
+                'Check Windows TimeZoneInformation ({0:s}) — a 60-minute '
+                'offset commonly occurs when a VM local clock and Windows '
+                'timezone setting disagree by 1 hour (making Windows UTC '
+                '1 hour off while network/PCAP capture is true UTC).'.format(
+                    tz_summary,
+                )
+            )
+        advisories.append(
+            'Use ONE canonical True UTC clock consistently across every '
+            'report section (Chronology, IOCs, MITRE ATT&CK, and Notes), '
+            'and explicitly label any raw skewed host timestamp.'
+        )
+    elif has_host and has_net and not deltas:
+        advisories.append(
+            'Both host and network timelines are present, but no automatic '
+            'HTTP/RDP correlation anchor matched; manually compare a shared '
+            'network/host event to rule out clock skew.'
+        )
+
+    return ClockSkewReport(
+        timezones=timezones,
+        deltas=deltas,
+        http_date_checks=date_checks,
+        median_offset_seconds=median_offset,
+        skew_detected=skew_detected,
+        advisories=advisories,
+    )

@@ -778,3 +778,55 @@ class TestLoggingGaps:
                 self._signal('log_cleared', 'HOST1', 0.95)],
         )
         assert seen['logging_gaps'].startswith('- log_cleared on HOST1')
+
+
+class TestEvidenceBoundariesAndForensicDiscipline:
+
+    def test_evidence_boundaries_subblock_rendered_under_details(self):
+        md = render_three_section_markdown(
+            question='Was there a breach?',
+            executive_summary='Confirmed.',
+            overall_confidence=0.9,
+            findings=[_make_finding()],
+            hypotheses=[_make_hypothesis()],
+            data_sources=['windows:evtx:record', 'network:conn'],
+        )
+        # Three top-level ## sections invariant must hold.
+        h2_lines = [
+            line for line in md.splitlines() if line.startswith('## ')
+        ]
+        assert h2_lines == ['## Overview', '## Investigation', '## Details']
+        assert '### Evidence Boundaries & Caveats' in md
+        assert 'Memory forensics' in md
+        assert 'Full packet payloads / decrypted TLS or C2 streams' in md
+        assert 'Raw file contents' in md
+
+    def test_evidence_boundaries_omitted_when_data_sources_absent(self):
+        md = render_three_section_markdown(
+            question='Was there a breach?',
+            executive_summary='Confirmed.',
+            overall_confidence=0.9,
+            findings=[_make_finding()],
+            hypotheses=[_make_hypothesis()],
+        )
+        assert '### Evidence Boundaries & Caveats' not in md
+
+    def test_prompt_specs_enforce_forensic_discipline_rules(self):
+        from ghost_investigator.agentic.worker import InvestigateSubQuestion
+        from ghost_investigator.sigs.report import CompileReport
+        from ghost_investigator.sigs.verification import VerifyFindings
+
+        vdoc = ' '.join((VerifyFindings.__doc__ or '').split()).lower()
+        assert 'port 443' in vdoc and 't1071.001' in vdoc
+        assert 'opaque c2' in vdoc or 'encrypted' in vdoc
+        assert 'etc.' in vdoc
+        assert 'same-volume moves' in vdoc
+
+        wdoc = ' '.join((InvestigateSubQuestion.__doc__ or '').split()).lower()
+        assert 'port 443' in wdoc and 'network:tls' in wdoc
+        assert 'observed_facts' in wdoc and 'inferred_claims' in wdoc
+        assert 'same-volume moves' in wdoc
+
+        rdoc = ' '.join((CompileReport.__doc__ or '').split()).lower()
+        assert 'true utc' in rdoc
+        assert 'scope honest' in rdoc

@@ -35,6 +35,7 @@ import json
 import logging
 
 from ghost_investigator import evidence
+from ghost_investigator import forensic_knowledge
 from ghost_investigator import untrusted
 from ghost_investigator.base_agent import BaseInvestigatorAgent
 from ghost_investigator.config import InvestigatorConfig
@@ -166,6 +167,7 @@ class ReporterAgent(BaseInvestigatorAgent):
             VerificationOutcome | None
         ) = None,
         overall_confidence: float | None = None,
+        data_sources: list[str] | None = None,
     ) -> InvestigationReport:
         """Compile a structured three-section report.
 
@@ -209,6 +211,7 @@ class ReporterAgent(BaseInvestigatorAgent):
             tampering_signals=tampering_signals,
             correlation_narrative=correlation_narrative,
             answer_citations=report.answer_citations,
+            data_sources=data_sources,
         )
 
         compiled_report = report.model_copy(update={
@@ -516,6 +519,7 @@ def render_three_section_markdown(
     tampering_signals: list[TamperingSignal] | None = None,
     correlation_narrative: str = '',
     answer_citations: list[int] | None = None,
+    data_sources: list[str] | None = None,
 ) -> str:
     """Render the three-section report body.
 
@@ -553,6 +557,7 @@ def render_three_section_markdown(
             entities=entities,
             contradictions=contradictions,
             tampering_signals=tampering_signals,
+            data_sources=data_sources,
         ),
     )
     return '\n'.join(lines).rstrip() + '\n'
@@ -715,6 +720,7 @@ def _render_details(
     entities: list[EntityRef] | None,
     contradictions: list[Contradiction] | None,
     tampering_signals: list[TamperingSignal] | None,
+    data_sources: list[str] | None = None,
 ) -> list[str]:
     lines = ['## Details', '']
     rendered_finding_indices: set[int] = set()
@@ -778,6 +784,11 @@ def _render_details(
     )
     if reliability_block:
         lines.extend(reliability_block)
+    boundaries_block = _render_visibility_boundaries_subblock(
+        data_sources,
+    )
+    if boundaries_block:
+        lines.extend(boundaries_block)
     return lines
 
 
@@ -1020,6 +1031,30 @@ def _render_reliability_subblock(
                     sig.confidence,
                 ),
             )
+    lines.append('')
+    return lines
+
+
+def _render_visibility_boundaries_subblock(
+    data_sources: list[str] | None,
+) -> list[str]:
+    """Render deterministic missing-artifact caveats from ``data_sources``."""
+    if not data_sources:
+        return []
+    vis = forensic_knowledge.assess_visibility(data_sources)
+    missing_labels = vis.get('missing_labels') or []
+    caveats = vis.get('caveats') or []
+    if not missing_labels and not caveats:
+        return []
+    lines = ['### Evidence Boundaries & Caveats', '']
+    lines.append(
+        'The following forensic artifact classes were not ingested '
+        'in this sketch. Conclusions touching these areas rely on '
+        'metadata or correlation rather than direct observation:',
+    )
+    lines.append('')
+    for label, caveat in zip(missing_labels, caveats):
+        lines.append('- **{0}:** {1}'.format(label, caveat))
     lines.append('')
     return lines
 

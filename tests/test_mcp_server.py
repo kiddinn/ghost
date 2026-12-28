@@ -81,7 +81,8 @@ class TestProtocol:
         assert {
             'describe_sketch', 'tsq_search', 'tsq_aggregate', 'field_stats',
             'fetch_events', 'check_coverage', 'recall_templates',
-            'record_finding', 'annotate_events', 'sketch_link',
+            'record_finding', 'audit_session', 'annotate_events',
+            'check_clock_skew', 'sketch_link',
         } <= tool_names
 
     def test_unknown_tool_and_parse_error(self):
@@ -206,3 +207,197 @@ class TestForensicTools:
             'tags': ['x'],
         })
         assert 'does not support event annotations' in msg
+
+    def test_describe_sketch_visibility_field_filter_and_no_false_hints(self):
+        attrs = {'aaa_{0:02d}'.format(i): 'v' for i in range(55)}
+        attrs.update({
+            'dst_port': '443',
+            'zzz_custom_port': '8443',
+        })
+        ev = fake.event(
+            'e001', 'connection to C2', '2020-09-19T02:25:18.000000Z',
+            data_type='network:conn', **attrs,
+        )
+        server, fake_api = _make_server([ev])
+        fake_api.timeline_names = {fake.TIMELINE: 'case001.pcap'}
+
+        desc = server.call_tool('describe_sketch', {'sketch_id': fake.SKETCH})
+        assert 'Timelines (1):' in desc
+        assert 'case001.pcap' in desc
+        assert 'Missing: Memory forensics' in desc
+        assert 'Missing: Raw file contents' in desc
+        assert 'showing 50 of 59 total' in desc
+
+        filtered = server.call_tool('describe_sketch', {
+            'sketch_id': fake.SKETCH,
+            'field_filter': 'port',
+        })
+        assert 'dst_port' in filtered
+        assert 'zzz_custom_port' in filtered
+
+        # Searching a field past index 50 must NOT produce a false unknown-field hint.
+        res = server.call_tool('tsq_search', {
+            'sketch_id': fake.SKETCH,
+            'query': '"zzz_custom_port":"9999"',
+        })
+        assert 'is not a field in this sketch' not in res
+
+    def test_check_clock_skew_detects_timezone_and_offset(self):
+        tz_ev = fake.event(
+            'e001',
+            '[HKEY_LOCAL_MACHINE\\System\\ControlSet001\\Control\\'
+            'TimeZoneInformation] configuration: ActiveTimeBias: 420 '
+            'Bias: 480 DaylightBias: -60 TimeZoneKeyName: Pacific Standard Time',
+            '2020-09-17T17:56:13.000000Z',
+            data_type='windows:registry:key_value',
+            hostname='CITADEL-DC01',
+        )
+        tz_ev['timeline_id'] = 'tl-host'
+
+        host_dl = fake.event(
+            'e002',
+            'NTFS USN CREATE C:\\Windows\\System32\\coreupdater.exe',
+            '2020-09-19T03:24:06.500000Z',
+            data_type='fs:ntfs:usn_change',
+            filename='coreupdater.exe',
+        )
+        host_dl['timeline_id'] = 'tl-host'
+
+        pcap_dl = fake.event(
+            'e003',
+            'GET http://194.61.24.102/coreupdater.exe '
+            'Date: Sat, 19 Sep 2020 02:24:07 GMT',
+            '2020-09-19T02:24:07.000000Z',
+            data_type='network:http',
+            uri='/coreupdater.exe',
+            src_ip='10.42.85.10',
+            dst_ip='194.61.24.102',
+        )
+        pcap_dl['timeline_id'] = 'tl-pcap'
+
+        server, fake_api = _make_server([tz_ev, host_dl, pcap_dl])
+        fake_api.timeline_names = {
+            'tl-host': 'e01dc01.plaso',
+            'tl-pcap': 'case001.pcap',
+        }
+
+        desc = server.call_tool('describe_sketch', {'sketch_id': fake.SKETCH})
+        assert 'run check_clock_skew' in desc
+
+        skew = server.call_tool('check_clock_skew', {'sketch_id': fake.SKETCH})
+        assert 'Pacific Standard Time' in skew
+        assert 'ActiveTimeBias=420 min -> UTC-07:00' in skew
+        assert 'http_download:coreupdater.exe' in skew
+        assert 'HTTP Date header' in skew
+        assert 'skew_detected=True' in skew
+        assert '+3599.5s' in skew
+        assert 'canonical True UTC' in skew
+
+    def test_record_finding_structured_fields_and_audit_session_lints(self):
+        ev_c2 = fake.event(
+            'e001', 'TCP flow to 203.78.103.109:443 (1152 bytes)',
+            '2020-09-19T02:34:13.000000Z',
+            data_type='network:conn', dst_ip='203.78.103.109', dst_port='443',
+        )
+        ev_c2['timeline_id'] = 'tl-pcap'
+        ev_tls = fake.event(
+            'e002', 'TLS ClientHello to msft.com',
+            '2020-09-19T02:00:00.000000Z',
+            data_type='network:tls', dst_ip='52.1.2.3', dst_port='443',
+        )
+        ev_tls['timeline_id'] = 'tl-pcap'
+        ev_usn = fake.event(
+            'e003', 'NTFS USN CREATE C:\\Windows\\System32\\coreupdater.exe',
+            '2020-09-19T03:24:06.000000Z',
+            data_type='fs:ntfs:usn_change',
+        )
+        ev_usn['timeline_id'] = 'tl-host'
+        ev_auto = fake.event(
+            'e004', 'Autoruns HKLM\\Software\\Microsoft\\Windows\\'
+            'CurrentVersion\\Run powershell stager',
+            '2020-09-19T03:28:00.000000Z',
+            data_type='windows:autoruns:entry',
+        )
+        ev_auto['timeline_id'] = 'tl-host'
+
+        server, fake_api = _make_server([ev_c2, ev_tls, ev_usn, ev_auto])
+        fake_api.timeline_names = {
+            'tl-pcap': 'case001.pcap',
+            'tl-host': 'e01dc01.plaso',
+        }
+
+        # Populate RefLedger with e001 and e003 (without querying TLS, USN
+        # rename/partial, Autoruns, or check_clock_skew).
+        server.call_tool('tsq_search', {
+            'sketch_id': fake.SKETCH,
+            'query': 'message:203.78.103.109',
+        })
+        server.call_tool('tsq_search', {
+            'sketch_id': fake.SKETCH,
+            'query': 'message:coreupdater.exe',
+        })
+
+        # 1) Overclaiming finding triggers inline lint warnings immediately.
+        rec1 = server.call_tool('record_finding', {
+            'sketch_id': fake.SKETCH,
+            'status': 'answered',
+            'basis': 'observed',
+            'summary': (
+                'Attacker scanned ports 80, 443, 3389, etc., downloaded '
+                'coreupdater.exe directly to System32, installed persistence '
+                'service coreupdater, and used HTTPS C2 (T1071.001) where C2 '
+                'issued a download command and rm Secret.zip.'
+            ),
+            'cited_events': ['tl-pcap/e001', 'tl-host/e003'],
+            'stance': 'supports',
+        })
+        assert 'WARNING [protocol_unverified]' in rec1
+        assert 'WARNING [opaque_payload_overclaim]' in rec1
+        assert 'WARNING [unverified_enumeration]' in rec1
+        assert 'WARNING [ntfs_move_unverified]' in rec1
+
+        # 2) Properly separated finding with observed_facts + inferred_claims
+        # + caveats is accepted cleanly with no opaque_payload_overclaim.
+        rec2 = server.call_tool('record_finding', {
+            'sketch_id': fake.SKETCH,
+            'status': 'answered',
+            'basis': 'observed',
+            'summary': 'Non-TLS TCP/443 C2 transfer correlated with deletion.',
+            'cited_events': ['tl-pcap/e001'],
+            'observed_facts': [
+                'Outbound 1,152 B transfer on TCP/443 to 203.78.103.109.',
+            ],
+            'inferred_claims': [
+                'Timing/size correlation suggests Secret.zip exfiltration '
+                'over Meterpreter C2.',
+            ],
+            'caveats': ['C2 payload was not decrypted; no memory dump.'],
+            'stance': 'supports',
+        })
+        assert 'Includes 1 inferred claim(s)' in rec2
+        assert 'Recorded 1 caveat(s).' in rec2
+        assert 'opaque_payload_overclaim' not in rec2
+
+        # 3) audit_session surfaces all finding + session warnings & caveats.
+        audit = server.call_tool('audit_session', {'sketch_id': fake.SKETCH})
+        assert 'Recorded findings: 2' in audit
+        assert 'WARNING [protocol_unverified]' in audit
+        assert 'WARNING [opaque_payload_overclaim]' in audit
+        assert 'WARNING [persistence_sweep_incomplete]' in audit
+        assert 'WARNING [ntfs_move_unverified]' in audit
+        assert 'WARNING [unverified_enumeration]' in audit
+        assert 'WARNING [clock_skew_unchecked]' in audit
+        assert 'Observed facts:' in audit
+        assert 'Inferred claims (label as inferred in report):' in audit
+        assert 'Evidence Boundaries & Mandatory Report Caveats:' in audit
+        assert 'Not ingested: Memory forensics' in audit
+
+        # 4) Running autoruns query clears persistence_sweep_incomplete.
+        server.call_tool('tsq_search', {
+            'sketch_id': fake.SKETCH,
+            'query': 'data_type:"windows:autoruns:entry"',
+        })
+        audit_after = server.call_tool(
+            'audit_session', {'sketch_id': fake.SKETCH},
+        )
+        assert 'persistence_sweep_incomplete' not in audit_after
