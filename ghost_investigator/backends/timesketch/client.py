@@ -13,11 +13,13 @@
 # limitations under the License.
 """HTTP client for the Timesketch REST API (``/api/v1``).
 
-Targets the rewritten Timesketch server (FastAPI + ClickHouse). Auth
-follows the upstream python client: the API key goes in
-``x-timesketch-refresh-token``; on a 401 the client fetches an access
-token from ``/auth/refresh`` and retries once with
-``x-timesketch-access-token``.
+Targets the rewritten Timesketch server (FastAPI + ClickHouse).
+Current Timesketch servers accept hashed ``tak_`` API keys and API
+JWTs (for both local and Google OAuth users) via
+``Authorization: Bearer <token>``. For backwards compatibility with
+older servers that use refresh-token exchange, non-``tak_`` keys also
+support ``x-timesketch-refresh-token`` and ``GET /auth/refresh`` on a
+401 response.
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ from ghost_investigator.backends import base
 
 logger = logging.getLogger(__name__)
 
+API_KEY_PREFIX = 'tak_'
+AUTH_HEADER = 'Authorization'
 REFRESH_HEADER = 'x-timesketch-refresh-token'
 ACCESS_HEADER = 'x-timesketch-access-token'
 PAGE_LIMIT = 500
@@ -91,7 +95,12 @@ class Client:
         self.server_url = server_url.rstrip('/')
         self.api_url = self.server_url + '/api/v1'
         self._session = session or requests.Session()
-        self._session.headers[REFRESH_HEADER] = api_key
+        token = (api_key or '').strip()
+        self._uses_bearer_api_key = token.startswith(API_KEY_PREFIX)
+        if token:
+            self._session.headers[AUTH_HEADER] = 'Bearer ' + token
+            if not self._uses_bearer_api_key:
+                self._session.headers[REFRESH_HEADER] = token
         self._auth_lock = threading.Lock()
         self._timeout = timeout
         self._max_retries = max_retries
@@ -114,7 +123,7 @@ class Client:
         url = self.api_url + path
         token_before = self._session.headers.get(ACCESS_HEADER)
         response = self._send(method, url, params=params, json=json)
-        if response.status_code == 401:
+        if response.status_code == 401 and not self._uses_bearer_api_key:
             self._refresh(previous_token=token_before)
             response = self._send(method, url, params=params, json=json)
         if response.status_code >= 400:

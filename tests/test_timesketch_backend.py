@@ -49,6 +49,102 @@ def _backend(server, **kwargs):
 
 class TestClient:
 
+    def test_bearer_tak_api_key_authenticates_directly(self):
+        captured = []
+
+        class _OkResponse:
+            status_code = 200
+            url = 'https://ts.example/api/v1/users/me/'
+            headers = {'content-type': 'application/json'}
+            content = b'{"username":"dev"}'
+            text = '{"username":"dev"}'
+
+            def json(self):
+                return {'username': 'dev'}
+
+        class _FakeSession:
+            def __init__(self):
+                self.headers = {}
+
+            def request(self, method, url, **kwargs):
+                del kwargs
+                captured.append((method, url, dict(self.headers)))
+                return _OkResponse()
+
+        token = 'tak_' + 'A' * 43
+        client = ts_client.Client(
+            'https://ts.example', token,
+            session=_FakeSession(), backoff=0,
+        )
+        assert client.me() == {'username': 'dev'}
+        assert len(captured) == 1
+        _, url, headers = captured[0]
+        assert url == 'https://ts.example/api/v1/users/me/'
+        assert headers['Authorization'] == 'Bearer ' + token
+        assert 'x-timesketch-refresh-token' not in headers
+
+    def test_rejected_tak_api_key_raises_auth_error_without_refresh(self):
+        urls = []
+
+        class _UnauthorizedResponse:
+            status_code = 401
+            url = 'https://ts.example/api/v1/users/me/'
+            headers = {'content-type': 'application/json'}
+            content = b'{"detail":"Invalid API key"}'
+            text = '{"detail":"Invalid API key"}'
+
+            def json(self):
+                return {'detail': 'Invalid API key'}
+
+        class _FakeSession:
+            def __init__(self):
+                self.headers = {}
+
+            def request(self, method, url, **kwargs):
+                del method, kwargs
+                urls.append(url)
+                return _UnauthorizedResponse()
+
+        client = ts_client.Client(
+            'https://ts.example', 'tak_invalid',
+            session=_FakeSession(), backoff=0,
+        )
+        with pytest.raises(ts_client.AuthError) as raised:
+            client.me()
+        assert 'Invalid API key' in str(raised.value)
+        assert urls == ['https://ts.example/api/v1/users/me/']
+
+    def test_bearer_jwt_sends_authorization_header(self):
+        captured = []
+
+        class _OkResponse:
+            status_code = 200
+            url = 'https://ts.example/api/v1/users/me/'
+            headers = {'content-type': 'application/json'}
+            content = b'{"username":"oauth-user"}'
+            text = '{"username":"oauth-user"}'
+
+            def json(self):
+                return {'username': 'oauth-user'}
+
+        class _FakeSession:
+            def __init__(self):
+                self.headers = {}
+
+            def request(self, method, url, **kwargs):
+                del kwargs
+                captured.append((method, url, dict(self.headers)))
+                return _OkResponse()
+
+        jwt_token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig'
+        client = ts_client.Client(
+            'https://ts.example', jwt_token,
+            session=_FakeSession(), backoff=0,
+        )
+        assert client.me() == {'username': 'oauth-user'}
+        assert len(captured) == 1
+        assert captured[0][2]['Authorization'] == 'Bearer ' + jwt_token
+
     def test_refreshes_access_token_on_401(self):
         server = fake.FakeServer(_events(1), require_refresh=True)
         backend = _backend(server)
