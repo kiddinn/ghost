@@ -63,6 +63,36 @@ def is_sketch_id(value: str) -> bool:
     return bool(_SKETCH_ID.match(value or ''))
 
 
+def connect_client(
+    server_url: str | None = None,
+    api_key: str | None = None,
+    *,
+    verify: bool | str = True,
+    session=None,
+) -> ts_client.Client:
+    """Create an authenticated ``Client`` for a Timesketch server.
+
+    ``server_url`` and ``api_key`` fall back to the
+    ``TIMESKETCH_SERVER_URL`` and ``TIMESKETCH_API_KEY`` environment
+    variables.
+
+    Raises:
+        ValueError: When the server or API key is missing.
+    """
+    server_url = server_url or os.environ.get(SERVER_ENV)
+    api_key = api_key or os.environ.get(API_KEY_ENV)
+    if not server_url:
+        raise ValueError(
+            'no Timesketch server: pass --server, set {0:s} or '
+            'timesketch.server_url in the config'.format(SERVER_ENV))
+    if not api_key:
+        raise ValueError(
+            'no API key: set {0:s} (create one in the Timesketch '
+            'UI under your profile)'.format(API_KEY_ENV))
+    return ts_client.Client(
+        server_url, api_key, verify=verify, session=session)
+
+
 def connect(
     sketch_id: str,
     server_url: str | None = None,
@@ -85,23 +115,13 @@ def connect(
         ts_client.ApiError: When the sketch cannot be opened.
         base.BackendError: When the server cannot be reached.
     """
-    server_url = server_url or os.environ.get(SERVER_ENV)
-    api_key = api_key or os.environ.get(API_KEY_ENV)
-    if not server_url:
-        raise ValueError(
-            'no Timesketch server: pass --server, set {0:s} or '
-            'timesketch.server_url in the config'.format(SERVER_ENV))
-    if not api_key:
-        raise ValueError(
-            'no API key: set {0:s} (create one in the Timesketch '
-            'UI under your profile)'.format(API_KEY_ENV))
+    client = connect_client(
+        server_url, api_key, verify=verify, session=session)
     sketch_id = (sketch_id or '').strip()
     if not is_sketch_id(sketch_id):
         raise ValueError(
             '{0!r} is not a sketch id; ids are the 10 characters after '
             '/sketch/ in the sketch URL'.format(sketch_id))
-    client = ts_client.Client(
-        server_url, api_key, verify=verify, session=session)
     data = client.sketch(sketch_id)
     return Sketch(
         id=str(data.get('id') or sketch_id),

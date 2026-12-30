@@ -11,7 +11,7 @@ or API keys are stored in the repository.
 
 | Capability | How it works | Best for |
 |---|---|---|
-| **MCP server (`ghost-forensics`)** | Exposes 12 guarded DFIR tools directly to Antigravity over JSON-RPC 2.0 stdio | Interactive, conversational investigations where Antigravity drives Timesketch queries directly, pivots across timelines, checks coverage/clock skew, runs pre-report audits, and combines findings with other tools (e.g., Google Docs reports) |
+| **MCP server (`ghost-forensics`)** | Exposes 13 guarded DFIR tools directly to Antigravity over JSON-RPC 2.0 stdio | Interactive, conversational investigations where Antigravity drives Timesketch queries directly, pivots across timelines, checks coverage/clock skew, runs pre-report audits, and combines findings with other tools (e.g., Google Docs reports) |
 | **Batch skill (`/investigate`)** | Shells out to `ghost --json-output` to run Ghost's own Planner–Worker–Verifier pipeline | Autonomous multi-agent runs with Ghost's configured LLM models, checkpointing (`--resume`), and built-in judicial verification |
 
 Both modes enforce Ghost's forensic guardrails (`untrusted.mark` prompt-injection
@@ -105,10 +105,11 @@ from your Timesketch URL (`/sketch/<sketch_id>`):
 - *"Did the attacker exfiltrate any sensitive files? If so, what exact time and over what channel?"*
 - *"Tag the key exfiltration events in Timesketch and write up the findings into a Google Doc."*
 
-Under the hood, Antigravity calls the 12 guarded `ghost-forensics` MCP tools:
+Under the hood, Antigravity calls the 13 guarded `ghost-forensics` MCP tools:
 
 | Tool | Purpose |
 |---|---|
+| `list_sketches` | List accessible Timesketch sketches (10-character ID, name, description, event/timeline counts, metadata) with optional substring filtering |
 | `describe_sketch` | Inspect per-timeline event counts and exact timestamp bounds, data types, evidence visibility caveats (missing artifact classes), DFIR-prioritized fields (`field_filter` searches all fields), and TSQ syntax traps |
 | `tsq_search` | Execute TSQ queries (auto-repaired for Lucene habits) returning capped, untrusted-marked summaries |
 | `tsq_aggregate` | Run counts, top-N breakdowns, distinct counts, and time histograms without pulling raw rows |

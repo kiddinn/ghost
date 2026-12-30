@@ -204,7 +204,12 @@ class Client:
 
     def sketches(self) -> list[dict]:
         """Sketches the user can open (first page)."""
-        return self.request('GET', '/sketches/').get('sketches', [])
+        data = self.request('GET', '/sketches/')
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            return list(data.get('sketches') or [])
+        return []
 
     def timelines(self, sketch_id: str) -> list[dict]:
         """A sketch's timelines."""

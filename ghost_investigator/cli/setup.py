@@ -33,6 +33,34 @@ def _setup_logging(
     )
 
 
+def _connect_client(
+    server: str | None,
+    config_path: str | None,
+):
+    """Create an authenticated Timesketch API client.
+
+    The server comes from ``--server``, then ``TIMESKETCH_SERVER_URL``,
+    then ``timesketch.server_url`` in the config. The API key comes
+    from ``TIMESKETCH_API_KEY``.
+
+    Returns:
+        A ``backends.timesketch.client.Client``.
+
+    Raises:
+        ValueError: When the server or API key is missing.
+    """
+    # pylint: disable=import-outside-toplevel
+    import os
+
+    from ghost_investigator.backends.timesketch import sketch as ts_sketch
+    from ghost_investigator.config import load_config
+
+    settings = load_config(config_path).timesketch
+    server = (server or os.environ.get(ts_sketch.SERVER_ENV)
+              or settings.server_url)
+    return ts_sketch.connect_client(server, verify=settings.verify_tls)
+
+
 def _connect(
     sketch_id: str,
     server: str | None,

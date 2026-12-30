@@ -101,6 +101,7 @@ class FakeServer:
         self.tags: dict[tuple[str, str], list[dict]] = {}
         self.comments: list[dict] = []
         self.timeline_names: dict[str, str] = {}
+        self.sketches_list: list[dict] | None = None
         self.session = _Session(self)
 
     # -- scenario setup -----------------------------------------------
@@ -143,6 +144,16 @@ class FakeServer:
         if self.require_refresh and (
                 headers.get('x-timesketch-access-token') != ACCESS_TOKEN):
             return FakeResponse(401, {'detail': 'Not authenticated'})
+        if path == '/api/v1/sketches/' and method == 'GET':
+            sketches = self.sketches_list
+            if sketches is None:
+                sketches = [{
+                    'id': SKETCH, 'display_name': 'Test sketch',
+                    'description': 'A sketch for tests',
+                    'timelines': 1, 'events': len(self.events),
+                    'user': {'username': 'analyst'}, 'role': 'owner',
+                }]
+            return FakeResponse(200, {'sketches': sketches})
         base = '/api/v1/sketches/' + SKETCH
         if path == base + '/' and method == 'GET':
             return FakeResponse(200, {

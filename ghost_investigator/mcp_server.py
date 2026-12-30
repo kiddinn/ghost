@@ -57,7 +57,8 @@ STAR_LABEL = '__ts_star'
 
 _SERVER_INSTRUCTIONS = (
     'Forensic investigation tools backed by Ghost and Timesketch (TSQ). '
-    'Start with describe_sketch to inspect per-timeline bounds, data types, '
+    'Use list_sketches to discover available sketch IDs, and start with '
+    'describe_sketch to inspect per-timeline bounds, data types, '
     'evidence visibility caveats (missing artifact classes), prioritized '
     'fields, and TSQ syntax traps. Every event ref is '
     '`timeline_id/event_id`. When both host and network timelines exist, '
@@ -73,6 +74,35 @@ _SERVER_INSTRUCTIONS = (
 )
 
 _TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        'name': 'list_sketches',
+        'description': (
+            'List Timesketch sketches accessible to the configured API key, '
+            'returning each sketch\'s 10-character public ID, name, '
+            'description, event/timeline counts, and metadata. Pass optional '
+            'query to filter sketches by ID, name, or description.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'query': {
+                    'type': 'string',
+                    'description': (
+                        'Optional case-insensitive substring filter on '
+                        'sketch ID, name, or description.'
+                    ),
+                },
+                'limit': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': 200,
+                    'description': (
+                        'Maximum number of sketches to return (default 50).'
+                    ),
+                },
+            },
+        },
+    },
     {
         'name': 'describe_sketch',
         'description': (
@@ -602,6 +632,7 @@ class GhostMCPServer:
         server_url: str | None = None,
         config_path: str | None = None,
         backend_factory: Callable[[str], base.SearchBackend] | None = None,
+        list_sketches_fn: Callable[[], list[dict[str, Any]]] | None = None,
         template_library: Any = None,
         rows_per_search: int = 20,
         max_queries: int = 1000,
@@ -609,6 +640,7 @@ class GhostMCPServer:
         self._server_url = server_url
         self._config_path = config_path
         self._backend_factory = backend_factory
+        self._list_sketches_fn = list_sketches_fn
         self._templates = template_library
         self._rows_per_search = rows_per_search
         self._max_queries = max_queries
@@ -630,6 +662,14 @@ class GhostMCPServer:
         from ghost_investigator.cli.setup import _connect
         sketch = _connect(sketch_id, self._server_url, self._config_path)
         return sketch.backend()
+
+    def _fetch_sketches(self) -> list[dict[str, Any]]:
+        if self._list_sketches_fn is not None:
+            return list(self._list_sketches_fn() or [])
+        # pylint: disable=import-outside-toplevel
+        from ghost_investigator.cli.setup import _connect_client
+        client = _connect_client(self._server_url, self._config_path)
+        return list(client.sketches() or [])
 
     def session(self, sketch_id: str) -> ForensicSession:
         """Return (or lazily open) the ``ForensicSession`` for ``sketch_id``."""
@@ -688,6 +728,93 @@ class GhostMCPServer:
         return sess.timelines
 
     # -- tool implementations -----------------------------------------
+
+    def _tool_list_sketches(self, args: dict[str, Any]) -> str:
+        sketches = self._fetch_sketches()
+        query = str(args.get('query') or '').strip()
+        raw_limit = args.get('limit')
+        limit = 50 if raw_limit is None else max(1, min(int(raw_limit), 200))
+
+        if query:
+            needle = query.lower()
+            filtered = []
+            for item in sketches:
+                sid = str(item.get('id') or '')
+                name = str(item.get('display_name') or item.get('name') or '')
+                desc = str(item.get('description') or '')
+                if (
+                    needle in sid.lower()
+                    or needle in name.lower()
+                    or needle in desc.lower()
+                ):
+                    filtered.append(item)
+            sketches = filtered
+
+        total = len(sketches)
+        if not total:
+            if query:
+                return 'No sketches matching {0!r}.'.format(query)
+            return 'No sketches available.'
+
+        shown = sketches[:limit]
+        header = 'Sketches ({0:d}'.format(len(shown))
+        if total > len(shown):
+            header += ' of {0:d}'.format(total)
+        if query:
+            header += ' matching {0!r}'.format(query)
+        header += '):'
+        lines = [header]
+
+        for item in shown:
+            sid = str(item.get('id') or '?').splitlines()[0]
+            name = str(
+                item.get('display_name') or item.get('name') or ''
+            ).strip()
+            desc = str(item.get('description') or '').strip()
+            meta: list[str] = []
+            events = item.get('events')
+            if events is None:
+                events = item.get('total_events')
+            if events is not None:
+                meta.append('events={0}'.format(events))
+            timelines = item.get('timelines')
+            if isinstance(timelines, list):
+                meta.append('timelines={0:d}'.format(len(timelines)))
+            elif timelines is not None:
+                meta.append('timelines={0}'.format(timelines))
+            user = item.get('user')
+            owner = (
+                user.get('username')
+                if isinstance(user, dict)
+                else (user if isinstance(user, str) else None)
+            )
+            if owner:
+                owner_clean = ' '.join(str(owner).splitlines()).strip()
+                if owner_clean:
+                    meta.append('owner={0:s}'.format(owner_clean))
+            role = item.get('role')
+            if role:
+                role_clean = ' '.join(str(role).splitlines()).strip()
+                if role_clean:
+                    meta.append('role={0:s}'.format(role_clean))
+            status = item.get('status')
+            if status:
+                status_clean = ' '.join(str(status).splitlines()).strip()
+                if status_clean:
+                    meta.append('status={0:s}'.format(status_clean))
+            created = item.get('created_at')
+            if created:
+                created_clean = ' '.join(str(created).splitlines()).strip()
+                if created_clean:
+                    meta.append('created={0:s}'.format(created_clean))
+            suffix = ' ({0:s})'.format(', '.join(meta)) if meta else ''
+            entry = '  - id={0:s}{1:s}'.format(sid, suffix)
+            lines.append(entry)
+            if name:
+                lines.append(untrusted.mark('name: ' + name))
+            if desc:
+                lines.append(untrusted.mark('description: ' + desc))
+        return '\n'.join(lines)
 
     def _tool_describe_sketch(self, args: dict[str, Any]) -> str:
         sess = self.session(str(args.get('sketch_id', '')))
@@ -1033,6 +1160,7 @@ class GhostMCPServer:
     def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
         """Invoke one MCP tool by name and return its plain-text result."""
         dispatch = {
+            'list_sketches': self._tool_list_sketches,
             'describe_sketch': self._tool_describe_sketch,
             'tsq_search': self._tool_tsq_search,
             'tsq_aggregate': self._tool_tsq_aggregate,
