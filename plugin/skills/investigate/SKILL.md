@@ -97,3 +97,15 @@ Whenever you compile investigation findings into an external or shareable report
 ```
 Date: YYYY-MM-DD  •  Sketch: <ID>  •  Toolchain: Timesketch + Ghost Forensics MCP  •  Prepared by Antigravity
 ```
+
+## Step 6 — Google Docs Reporting & Living-Document Workflow
+
+When creating or updating a Google Doc for an investigation (via the `gdocs` CLI):
+
+1. **Executive-first Page 1 (BLUF):** Structure Page 1 as a standalone, plain-English **Executive Summary** readable in ~30 seconds without burying the lead. Open with a 2–3 sentence **BOTTOM LINE** callout (no raw hashes, registry paths, or event IDs) followed by 5–6 one-line bullets (*Entry Vector*, *Affected Systems*, *Data Impact*, *Malware & Persistence*, *Last Contact / Ongoing Risk*, and *Immediate Priorities*), plus a short *Evidence Basis & Clock Note* callout instead of a standalone clock-skew section.
+2. **Stay concise and non-repetitive:** Keep technical sections tight and scannable. Do not restate table contents in prose before and after every table, and omit filler narrative.
+3. **Living-document updates for follow-up Q&A:** Maintain a single local structured batch file (e.g. `scratch/report_ops.json` applied with `gdocs mutate batch <DOC_ID> --replace-all -f <file>`). When follow-up questions produce new findings in the same investigation, **update existing sections in place** — refreshing the Page 1 Executive Summary, IOC table, Timesketch verification links, and `audit_session` finding count — rather than endlessly appending redundant sections.
+4. **Auto-fit tables to `468 pt`:** Always run `gdocs mutate auto-fit-tables <DOC_ID> --target-width 468` after every batch update so tables fit standard Letter PDF margins (default `750 pt` pageless widths overhang PDF exports).
+5. **Avoid Drive export rate limits (`403 rateLimitExceeded`):** Never loop per-page PNG exports (`--format png --page N`). Export **one** PDF (`gdocs readonly export <DOC_ID> --format pdf -o <scratch>/report.pdf`) and visually inspect pages directly via `read_file` (or convert locally with `pdftoppm`). Batch visual verification after meaningful milestones rather than exporting after every minor tweak.
+6. **Visual pagination check before finalizing:** Confirm Page 1 stands alone as the Executive Summary, no table headers are orphaned at page bottoms (insert `{"op": "page-break"}` before the section if needed), and no 1–2 line footer spills onto a trailing blank page (tighten `space_above`/`space_below` slightly).
+7. **Timesketch verification links:** Include clickable `sketch_link` deep links for key evidence clusters, and when key events are annotated in Timesketch via `annotate_events` (starred, tagged, and commented), include a single link to all tagged/starred key evidence events.
